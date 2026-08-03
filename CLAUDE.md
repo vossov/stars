@@ -155,6 +155,36 @@ in plaats van de beste punten.
 Verandert de manier van kiezen, hoog dan `OPZET_IJKPUNTEN` op. Bewaarde
 punten uit een oudere opzet missen anders velden en worden half getoond.
 
+**De kaart moet op een oude WebView blijven draaien.** `add_extra_js_url`
+laadt dit bestand als module in élke frontend-pagina, dashboard of niet.
+Eén stuk syntax dat de browser niet kent is daarmee geen kapotte kaart
+maar een kapotte pagina: de module wordt niet geparst, dus er registreert
+niets — ook niet op het inlogscherm. En er is geen weg terug zonder de
+hele integratie uit te zetten; kaarten van een dashboard halen doet niets,
+want de JS hangt niet aan een dashboard.
+
+De ondergrens is **Chrome 61**, de eerste versie met ES-modules. Gebruik
+dus geen `?.` of `??` (80), geen `replaceChildren` (86), geen flexbox
+`gap` (84). Voor de eerste twee staan `ofAnders()` en `vervangInhoud()`
+bovenin; voor de derde staat de tussenruimte overal als marge
+(`> * + *`). Een `@supports (gap: 1px)` helpt daar niet: die is al waar
+vanaf Chrome 66, toen alleen grid het kende.
+
+`tests/browser/hemel_test.mjs` bewaakt dit met de lijst `TE_NIEUW`, op de
+bron zónder commentaar — het commentaar noemt deze constructies zelf.
+
+**Een target-vlag van een bundler vangt dit níét af.** `esbuild
+--target=chrome61` is een transpileer-instructie: het verlaagt `?.` naar
+een `void 0`-check en sluit af met exitcode 0. Als controle is het dus
+waardeloos. Bovendien kijkt geen enkele target-vlag naar methoden of CSS,
+en juist daar zaten de twee ergste gevallen — `replaceChildren` (86) en
+flexbox `gap` (84) liggen hóger dan de drempel waar een scan op `?.`/`??`
+op let. Wie alleen op die twee patronen zoekt krijgt een vals gevoel van
+veiligheid.
+
+**De stijl staat in een template-literal.** Backticks in een
+CSS-commentaar binnen `STIJL` sluiten de string en breken het bestand.
+
 **De catalogus staat op helderheid gesorteerd** en `_sterren` gebruikt
 `break` zodra de magnitude de grens passeert. Verander die volgorde niet
 zonder de tekenlus aan te passen.

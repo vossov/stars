@@ -41,6 +41,36 @@ const esc = (s) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
+/* ── oud-maar-nog-in-gebruik ─────────────────────────────────────── *
+ *
+ * Deze kaart wordt met `add_extra_js_url` in élke frontend-pagina
+ * geladen, als module. Eén stuk syntax dat de browser niet kent is
+ * daarmee geen kapotte kaart maar een kapotte pagina: de module wordt
+ * niet geparst, dus er registreert helemaal niets — ook niet op het
+ * inlogscherm. Op de Android-WebView van een oude wandtablet is dat een
+ * reëel scenario.
+ *
+ * Daarom blijft dit bestand binnen wat Chrome 61 kent. Dat is de eerste
+ * versie met ES-modules; daaronder wordt de module sowieso niet geladen.
+ * De twee hulpjes hieronder vervangen `??` (Chrome 80) en
+ * `replaceChildren` (Chrome 86). tests/browser/hemel_test.mjs bewaakt
+ * dat er niets nieuwers terugsluipt. */
+
+/** De eerste waarde die er is. Vervangt `a ?? b`. */
+function ofAnders(...waarden) {
+  for (const w of waarden) {
+    if (w !== undefined && w !== null) return w;
+  }
+  return undefined;
+}
+
+/** Zet de inhoud van een element in één keer om. Vervangt
+ *  `ouder.replaceChildren(...)`. */
+function vervangInhoud(ouder, ...kinderen) {
+  while (ouder.firstChild) ouder.removeChild(ouder.firstChild);
+  for (const kind of kinderen) ouder.appendChild(kind);
+}
+
 /* ── catalogus uitpakken ─────────────────────────────────────────── */
 
 /* Elke ster staat als elf tekens base36 in CAT_STERREN: vier voor de
@@ -1075,14 +1105,21 @@ const STIJL = `
   .tegel { position: relative; }
   .tegel canvas { display: block; width: 100%; height: 100%; }
   .tegel .bak { position: relative; width: 100%; }
+  /* De ruimte tussen flex-items staat overal als marge, niet als gap.
+     Flexbox kent gap pas vanaf Chrome 84, en een @supports-query helpt
+     niet: die is al waar vanaf Chrome 66, toen alleen grid het kende. Op
+     een oude WebView zou alles dus tegen elkaar aan plakken.
+     (Geen backticks in dit commentaar: het staat in een template-string.) */
   .tegel .regel {
-    display: flex; align-items: center; gap: 10px;
+    display: flex; align-items: center;
     padding: 8px 12px; font-size: 13px;
     border-top: 1px solid var(--divider-color, rgba(255,255,255,.08));
   }
+  .tegel .regel > * + * { margin-left: 10px; }
   .tegel .regel .rest { margin-left: auto; opacity: .7; white-space: nowrap; }
 
-  .aftel { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+  .aftel { display: flex; align-items: center; padding: 12px 14px; }
+  .aftel > * + * { margin-left: 12px; }
   .aftel-icoon { flex: none; opacity: .8; line-height: 0; }
   .aftel-tekst { flex: 1; min-width: 0; }
   .aftel-naam { font-size: 15px; font-weight: 700; }
@@ -1097,9 +1134,10 @@ const STIJL = `
   }
   dialog::backdrop { background: rgba(0,0,0,.6); }
   .kop {
-    display: flex; align-items: baseline; gap: 10px;
+    display: flex; align-items: baseline;
     padding: 14px 18px 8px; font-size: 17px; font-weight: 700;
   }
+  .kop > * + * { margin-left: 10px; }
   .kop .plaats { font-size: 12.5px; font-weight: 400; opacity: .55; }
   .kop .sluit {
     margin-left: auto; cursor: pointer; border: none; background: none;
@@ -1116,7 +1154,8 @@ const STIJL = `
     font-size: 11px; line-height: 1.5; color: rgba(160,195,235,.8);
     text-shadow: 0 1px 3px rgba(0,0,0,.7);
   }
-  .knoppen { position: absolute; bottom: 8px; right: 8px; display: flex; gap: 6px; }
+  .knoppen { position: absolute; bottom: 8px; right: 8px; display: flex; }
+  .knoppen > * + * { margin-left: 6px; }
   .knoppen button {
     background: rgba(16,28,44,.78); border: 1px solid rgba(70,110,160,.5);
     color: #b6d0ec; font: inherit; font-size: 11px;
@@ -1124,7 +1163,8 @@ const STIJL = `
   }
   .knoppen button.aan { background: rgba(48,96,150,.85); color: #eaf3ff; }
 
-  .schuif { display: flex; align-items: center; gap: 10px; padding: 10px 14px 2px; font-size: 12px; }
+  .schuif { display: flex; align-items: center; padding: 10px 14px 2px; font-size: 12px; }
+  .schuif > * + * { margin-left: 10px; }
   .schuif input { flex: 1; accent-color: #4a90d9; }
   .schuif .wanneer { min-width: 6.5em; text-align: right; opacity: .8; font-variant-numeric: tabular-nums; }
   .schuif button {
@@ -1138,7 +1178,8 @@ const STIJL = `
   h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
   h4 { margin: 12px 0 4px; font-size: 12.5px; font-weight: 700; opacity: .7; }
   ol { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
-  li { display: flex; gap: 8px; padding: 3px 0; align-items: baseline; }
+  li { display: flex; padding: 3px 0; align-items: baseline; }
+  li > * + * { margin-left: 8px; }
   li.klik { cursor: pointer; }
   li.klik:hover .naam { color: #8fc3f5; }
   li.weg { opacity: .42; }
@@ -1213,8 +1254,8 @@ class StarsCard extends HTMLElement {
   _plaats(st) {
     const a = (st && st.attributes) || {};
     const c = (this._hass && this._hass.config) || {};
-    const lat = Number(a.latitude ?? c.latitude);
-    const lon = Number(a.longitude ?? c.longitude);
+    const lat = Number(ofAnders(a.latitude, c.latitude));
+    const lon = Number(ofAnders(a.longitude, c.longitude));
     return {
       lat: Number.isFinite(lat) ? lat : 0,
       lon: Number.isFinite(lon) ? lon : 0,
@@ -1551,10 +1592,14 @@ const VELDEN = [
 ];
 
 const EDITOR_STIJL = `
-  .eigen { display: flex; flex-direction: column; gap: 14px; padding: 8px 0; }
-  .eigen label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+  /* Ook hier marges in plaats van gap; zie de opmerking in STIJL. */
+  .eigen { display: flex; flex-direction: column; padding: 8px 0; }
+  .eigen > * + * { margin-top: 14px; }
+  .eigen label { display: flex; flex-direction: column; font-size: 14px; }
+  .eigen label > * + * { margin-top: 4px; }
   .eigen .uitleg { font-size: 12px; opacity: .6; }
-  .eigen .schakel { flex-direction: row; align-items: center; gap: 10px; }
+  .eigen .schakel { flex-direction: row; align-items: center; }
+  .eigen .schakel > * + * { margin-top: 0; margin-left: 10px; }
   .eigen input[type="text"], .eigen input[type="number"], .eigen select {
     padding: 8px; border-radius: 8px; border: 1px solid var(--divider-color, #444);
     background: var(--card-background-color, #1c1c1c); color: inherit; font: inherit;
@@ -1606,7 +1651,7 @@ class StarsCardEditor extends HTMLElement {
         e.stopPropagation();
         this._wijzig({ type: 'custom:stars-card', ...e.detail.value });
       });
-      this.shadowRoot.replaceChildren(form);
+      vervangInhoud(this.shadowRoot, form);
       this._form = form;
       return;
     }
@@ -1648,7 +1693,7 @@ class StarsCardEditor extends HTMLElement {
         details: lees('details').checked,
       });
     });
-    this.shadowRoot.replaceChildren(stijl, doos);
+    vervangInhoud(this.shadowRoot, stijl, doos);
   }
 }
 

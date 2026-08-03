@@ -681,6 +681,84 @@ test('de kijkrichting blijft binnen de perken', () => {
   eis(h.alt >= 6, `hoogte ${h.alt} duikt onder de horizon`);
 });
 
+/* ── bruikbaar op oude browsers ────────────────────────────────────── */
+
+/* De kaart wordt met `add_extra_js_url` in élke frontend-pagina geladen,
+ * als module. Eén stuk syntax dat de browser niet kent betekent dan geen
+ * kapotte kaart maar een kapotte pagina: de module wordt niet geparst, dus
+ * er registreert niets — ook niet op het inlogscherm. Op de Android-WebView
+ * van een oude wandtablet is dat een reëel scenario, en er is geen weg
+ * terug zonder de hele integratie uit te zetten.
+ *
+ * De ondergrens is Chrome 61: de eerste versie met ES-modules. Daaronder
+ * wordt de module toch niet geladen, dus lager mikken heeft geen zin.
+ *
+ * Let op: een controle met esbuild --target=chrome61 vangt alleen sýntax
+ * af. Methoden en CSS-eigenschappen komen daar niet doorheen, en juist die
+ * twee — replaceChildren (86) en flexbox gap (84) — liggen hóger dan de
+ * drempel waar de meeste scans op letten. Vandaar deze lijst. */
+const TE_NIEUW = [
+  // syntax
+  { patroon: /\?\./g, wat: 'optional chaining ?.', vanaf: 'Chrome 80' },
+  { patroon: /\?\?/g, wat: 'nullish coalescing ??', vanaf: 'Chrome 80' },
+  { patroon: /(?:\|\||&&|\?\?)=/g, wat: 'logische toewijzing ||= &&= ??=', vanaf: 'Chrome 85' },
+  { patroon: /\d_\d/g, wat: 'numeriek scheidingsteken 1_000', vanaf: 'Chrome 75' },
+  // methoden
+  { patroon: /\.replaceChildren\s*\(/g, wat: 'replaceChildren()', vanaf: 'Chrome 86' },
+  { patroon: /\.replaceAll\s*\(/g, wat: 'String.replaceAll()', vanaf: 'Chrome 85' },
+  { patroon: /\.flatMap\s*\(/g, wat: 'Array.flatMap()', vanaf: 'Chrome 69' },
+  { patroon: /\bstructuredClone\s*\(/g, wat: 'structuredClone()', vanaf: 'Chrome 98' },
+  { patroon: /Object\.fromEntries/g, wat: 'Object.fromEntries()', vanaf: 'Chrome 73' },
+  { patroon: /Object\.hasOwn/g, wat: 'Object.hasOwn()', vanaf: 'Chrome 93' },
+  { patroon: /\.toSorted\s*\(|\.toReversed\s*\(|\.findLast\s*\(/g,
+    wat: 'toSorted/toReversed/findLast', vanaf: 'Chrome 97+' },
+  // CSS
+  { patroon: /(?<!row-|column-|grid-)\bgap:/g, wat: 'flexbox gap', vanaf: 'Chrome 84' },
+  { patroon: /\binset:/g, wat: 'CSS inset', vanaf: 'Chrome 87' },
+  { patroon: /backdrop-filter/g, wat: 'backdrop-filter', vanaf: 'Chrome 76' },
+  { patroon: /aspect-ratio:/g, wat: 'aspect-ratio', vanaf: 'Chrome 88' },
+  { patroon: /color-mix\(/g, wat: 'color-mix()', vanaf: 'Chrome 111' },
+  { patroon: /:is\(|:where\(/g, wat: ':is() / :where()', vanaf: 'Chrome 88' },
+];
+
+/** De bron zonder commentaar.
+ *
+ * Nodig, want het commentaar in de kaart legt juist uit welke constructies
+ * vermeden worden en noemt ze daarbij bij naam. Zonder deze stap slaat de
+ * scanner op zijn eigen documentatie aan. De uitzondering op `//` na een
+ * dubbele punt houdt adressen als https://… heel.
+ */
+const CODE = bron
+  .replace(/\/\*[\s\S]*?\*\//g, ' ')
+  .replace(/(^|[^:'"\\])\/\/[^\n]*/g, '$1');
+
+test('de kaart blijft binnen wat een oude WebView aankan', () => {
+  const gevonden = [];
+  for (const { patroon, wat, vanaf } of TE_NIEUW) {
+    const treffers = (CODE.match(patroon) || []).length;
+    if (treffers) gevonden.push(`${wat} (${vanaf}) — ${treffers}×`);
+  }
+  eis(gevonden.length === 0,
+    `te nieuw voor de ondergrens Chrome 61:\n      ${gevonden.join('\n      ')}`);
+});
+
+test('de scanner slaat wél aan op echte overtredingen', () => {
+  /* Een scanner die nergens op aanslaat is geen scanner. Hier wordt hij
+   * op een regel losgelaten die alle drie de fouten bevat die deze kaart
+   * ooit had. */
+  const stuk = 'const x = a?.b ?? c; el.replaceChildren(y); /* css */ .z { gap: 8px; }';
+  const raak = TE_NIEUW.filter((t) => stuk.match(t.patroon));
+  eis(raak.length >= 4, `de scanner ziet er maar ${raak.length} van de vier`);
+});
+
+test('accent-color is het enige wat nieuwer mag zijn', () => {
+  /* Een onbekende CSS-eigenschap wordt genegeerd, dus dit degradeert
+   * vanzelf: het schuifje krijgt gewoon de standaardkleur. Deze test staat
+   * er om de uitzondering bewust te houden. */
+  const uitzonderingen = (bron.match(/accent-color/g) || []).length;
+  eis(uitzonderingen <= 1, `${uitzonderingen} keer accent-color; er was er één afgesproken`);
+});
+
 /* ── uitkomst ──────────────────────────────────────────────────────── */
 
 if (fouten.length) {
