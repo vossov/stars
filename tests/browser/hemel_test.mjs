@@ -74,7 +74,10 @@ function ruwweg(a, b, marge, wat) {
 }
 
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
-const UTRECHT = { lat: 52.105, lon: 5.045 };
+// Afgerond op één decimaal: een testwaarnemer hoort geen adres te zijn.
+// Op deze breedte is dat een raster van ruwweg 11 bij 7 km, ruim binnen de
+// marges van elke toets hieronder.
+const UTRECHT = { lat: 52.1, lon: 5.0 };
 
 /* ── catalogus ─────────────────────────────────────────────────────── */
 
@@ -455,13 +458,17 @@ function nepCanvas(breedte = 640, hoogte = 400) {
 
 /* Twee met een bekende hoogte, die op hun ware hoekhoogte horen te komen,
  * en één zonder — die blijft een richting op de horizonlijn. */
+// Peiling, afstand en hoekhoogte zijn opnieuw doorgerekend vanaf UTRECHT met
+// grootcirkelmeetkunde en dezelfde kromming-plus-refractiecorrectie als
+// `hoekhoogte()` in sensor.py; de hoogte van de twee objecten boven de
+// waarnemer (110,4 m en 122,5 m) is die van vóór het afronden.
 const IJKPUNTEN = [
-  { name: 'Domtoren', lat: 52.0907, lon: 5.1214, bearing: 105.6,
-    distance_km: 5.4, elevation_deg: 1.15 },
-  { name: 'Zendmast', lat: 52.2, lon: 5.045, bearing: 0.4,
-    distance_km: 10.6, elevation_deg: 0.62 },
-  { name: 'Vleuten', lat: 52.1041, lon: 5.0130, bearing: 267.3,
-    distance_km: 2.2, elevation_deg: null },
+  { name: 'Domtoren', lat: 52.0907, lon: 5.1214, bearing: 97.1,
+    distance_km: 8.4, elevation_deg: 0.72 },
+  { name: 'Zendmast', lat: 52.2, lon: 5.045, bearing: 15.4,
+    distance_km: 11.5, elevation_deg: 0.56 },
+  { name: 'Vleuten', lat: 52.1041, lon: 5.0130, bearing: 62.8,
+    distance_km: 1.0, elevation_deg: null },
 ];
 
 /** Een satellietspoor dat nu boven de horizon staat. */
@@ -493,7 +500,7 @@ function tekenEen(opties, gegevens, tijden) {
 
 test('de hemel tekent zonder ongeldige getallen', () => {
   const plekken = [
-    { naam: 'Utrecht', lat: 52.105, lon: 5.045 },
+    { naam: 'Utrecht', lat: 52.1, lon: 5.0 },
     { naam: 'de evenaar', lat: 0, lon: 0 },
     { naam: 'Sydney', lat: -33.87, lon: 151.21 },
     { naam: 'Tromsø', lat: 69.65, lon: 18.96 },
@@ -523,7 +530,7 @@ test('de maan wordt door de hele maand heen goed getekend', () => {
   for (let halve = 0; halve < 60; halve++) tijden.push(halve * 720);
   const gezien = tekenEen(
     { magnitude: 4.0, figuren: false, ijkpunten: false },
-    { lat: 52.105, lon: 5.045, ijkpunten: [], satellieten: [] },
+    { lat: 52.1, lon: 5.0, ijkpunten: [], satellieten: [] },
     tijden
   );
   eis(gezien.nan.length === 0, `ongeldige waarde bij de maan: ${gezien.nan[0]}`);
@@ -532,7 +539,7 @@ test('de maan wordt door de hele maand heen goed getekend', () => {
 test('zonder ijkpunten of satellieten tekent de hemel gewoon door', () => {
   const gezien = tekenEen(
     { magnitude: 4.8 },
-    { lat: 52.105, lon: 5.045, ijkpunten: [], satellieten: [] },
+    { lat: 52.1, lon: 5.0, ijkpunten: [], satellieten: [] },
     [0, 600]
   );
   eis(gezien.nan.length === 0, `ongeldige waarde: ${gezien.nan[0]}`);
@@ -543,7 +550,7 @@ test('een extreme beeldhoek levert nog steeds een tekening op', () => {
   for (const fov of [12, 40, 90, 140]) {
     const { canvas, gezien } = nepCanvas(320, 180);
     const h = new M.Hemel(canvas, { magnitude: 5.0, figuren: true, ijkpunten: true });
-    h.stel({ lat: 52.105, lon: 5.045, ijkpunten: IJKPUNTEN, satellieten: SATELLIETEN });
+    h.stel({ lat: 52.1, lon: 5.0, ijkpunten: IJKPUNTEN, satellieten: SATELLIETEN });
     h.meet(true);
     h.fov = fov;
     for (const az of [0, 90, 180, 270]) {
@@ -559,7 +566,7 @@ const FIGUURNAMEN = new Set(M.FIGUREN.map((f) => f.naam));
 test('de sterrenbeelden en ijkpunten komen als tekst op het scherm', () => {
   const { canvas, gezien } = nepCanvas(900, 600);
   const h = new M.Hemel(canvas, { magnitude: 5.0, figuren: true, ijkpunten: true });
-  h.stel({ lat: 52.105, lon: 5.045, ijkpunten: IJKPUNTEN, satellieten: SATELLIETEN });
+  h.stel({ lat: 52.1, lon: 5.0, ijkpunten: IJKPUNTEN, satellieten: SATELLIETEN });
   h.meet(true);
   h.fov = 80;
   // Een heel jaar rond in stappen van een maand, en per maand een etmaal:
@@ -596,7 +603,7 @@ test('een ijkpunt met hoogte komt boven de horizonlijn te staan', () => {
     const { canvas, gezien } = nepCanvas(800, 500);
     const h = new M.Hemel(canvas, { magnitude: 1.5, figuren: false, ijkpunten: true });
     h.stel({
-      lat: 52.105, lon: 5.045, satellieten: [],
+      lat: 52.1, lon: 5.0, satellieten: [],
       ijkpunten: [{ name: 'Toets', lat: 52.2, lon: 5.045, bearing: 180,
                     distance_km: 8, elevation_deg: hoek }],
     });
@@ -625,7 +632,7 @@ test('de hoogte van een ijkpunt verandert waar het wordt getekend', () => {
     const h = new M.Hemel(canvas, { magnitude: 1.5, figuren: false, ijkpunten: true });
     h.ctx.fillText = (t, x, yy) => { if (t === 'Toets') gevonden = yy; };
     h.stel({
-      lat: 52.105, lon: 5.045, satellieten: [],
+      lat: 52.1, lon: 5.0, satellieten: [],
       ijkpunten: [{ name: 'Toets', lat: 52.2, lon: 5.045, bearing: 180,
                     distance_km: 8, elevation_deg: hoek }],
     });
@@ -642,8 +649,8 @@ test('de hoogte van een ijkpunt verandert waar het wordt getekend', () => {
 test('de tekstblokken van het venster leveren geldige HTML', () => {
   const nu = new Date();
   const blokken = [
-    M.blokZonMaan(nu, 52.105, 5.045),
-    M.blokPlaneten(nu, 52.105, 5.045),
+    M.blokZonMaan(nu, 52.1, 5.0),
+    M.blokPlaneten(nu, 52.1, 5.0),
     M.blokSatellieten(nu, SATELLIETEN, [{
       name: 'ISS (ZARYA)', start: nu.toISOString(),
       end: new Date(nu.getTime() + 360000).toISOString(),
@@ -671,7 +678,7 @@ test('lege gegevens leveren een nette melding en geen kapotte HTML', () => {
 test('de kijkrichting blijft binnen de perken', () => {
   const { canvas } = nepCanvas();
   const h = new M.Hemel(canvas, {});
-  h.stel({ lat: 52.105, lon: 5.045, ijkpunten: [], satellieten: [] });
+  h.stel({ lat: 52.1, lon: 5.0, ijkpunten: [], satellieten: [] });
   h.meet(true);
   h.kijkNaar(725, 200);
   eis(h.az >= 0 && h.az < 360, `azimut ${h.az} valt buiten de cirkel`);

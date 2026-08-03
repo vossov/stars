@@ -102,9 +102,12 @@ lijst en verschijnen alleen als er in die windstreek niets beters is.
 `naam; breedtegraad; lengtegraad`:
 
 ```
-Schoorsteen van de fabriek; 52.1106; 5.0334
-Kerktoren; 52.0907; 5.1214
+Domtoren; 52.0907; 5.1214
+Schoorsteen van de fabriek; 52.1; 5.0
 ```
+
+Geef zoveel decimalen als je hebt: de Domtoren hierboven staat op een meter
+of tien nauwkeurig, de schoorsteen is een afgerond voorbeeld.
 
 Handig voor wat OpenStreetMap niet kent, of voor het punt aan de horizon
 waar jij je op oriënteert.
@@ -301,3 +304,18 @@ node --check custom_components/stars/www/stars-card.js
 
 Zie [CLAUDE.md](CLAUDE.md) voor de architectuur en de valkuilen die je
 moet kennen voordat je iets wijzigt.
+
+## Uitbrengen
+
+HACS toont de naam van een GitHub-release; zonder releases valt het terug op
+de laatste commit en staat er een hash in de updatekaart. Uitbrengen gaat
+daarom altijd met een versienummer:
+
+1. Verhoog `version` in `custom_components/stars/manifest.json` én `VERSION`
+   in `const.py` — die twee moeten gelijk zijn, want `VERSION` hangt achter
+   de kaart-URL en houdt de browsercache eerlijk.
+2. Zet dat op `main`.
+3. `git tag v0.1.0 && git push origin v0.1.0`
+
+`.github/workflows/release.yml` maakt dan de release, en weigert als de tag
+niet overeenkomt met het manifest.

@@ -26,7 +26,7 @@
         "data_description": {
           "landmark_radius_km": "How far around your home OpenStreetMap is searched for towers, masts, chimneys, windmills, churches and peaks.",
           "landmark_max": "They are chosen by how far they rise above the horizon, and spread over eight compass points. Zero leaves them out.",
-          "extra_landmarks": "One per line, as 'name; latitude; longitude'. For example: Chimney; 52.1106; 5.0334",
+          "extra_landmarks": "One per line, as 'name; latitude; longitude'. For example: Chimney; 52.1; 5.0",
           "satellites": "Comma separated. 25544 is the ISS, 48274 Tiangong and 20580 Hubble.",
           "pass_min_altitude": "Passes that stay lower disappear behind roofs and trees.",
           "scan_minutes": "Sets how often the satellite positions are updated. Landmarks are refetched at most monthly, and orbital data every eight hours."

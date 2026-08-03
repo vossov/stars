@@ -26,7 +26,7 @@
         "data_description": {
           "landmark_radius_km": "Hoe ver rond je huis er bij OpenStreetMap wordt gezocht naar torens, masten, schoorstenen, molens, kerken en bergtoppen.",
           "landmark_max": "Ze worden gekozen op hoe hoog ze boven de horizon uitsteken, en verdeeld over acht windstreken. Nul laat ze weg.",
-          "extra_landmarks": "Eén per regel, als 'naam; breedtegraad; lengtegraad'. Bijvoorbeeld: Schoorsteen; 52.1106; 5.0334",
+          "extra_landmarks": "Eén per regel, als 'naam; breedtegraad; lengtegraad'. Bijvoorbeeld: Schoorsteen; 52.1; 5.0",
           "satellites": "Gescheiden door komma's. 25544 is het ISS, 48274 Tiangong en 20580 Hubble.",
           "pass_min_altitude": "Passages die lager blijven verdwijnen achter daken en bomen.",
           "scan_minutes": "Bepaalt hoe vaak de satellietposities worden bijgewerkt. De ijkpunten worden hooguit maandelijks opnieuw opgehaald, en de baangegevens elke acht uur."

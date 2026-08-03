@@ -1,0 +1,78 @@
+name: Release
+
+# HACS toont de naam van een GitHub-release; zonder releases valt het terug
+# op de laatste commit en zie je een hash als "aaeed7c" in de updatekaart
+# staan. Deze workflow maakt de release zodra je een tag pusht:
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# Verhoog dus altijd eerst `version` in manifest.json én `VERSION` in
+# const.py, zet dat op main, en tag daarna pas.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag om een release voor te maken, bijvoorbeeld v0.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Release aanmaken
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # Nooit een tag publiceren die niet laadt in de browsers waarvan de
+      # kaart zegt ze te ondersteunen. Zie CLAUDE.md: een te nieuwe token is
+      # geen kapotte kaart maar een kapotte frontend-pagina.
+      - name: De kaart moet als ES2018 parsen
+        run: |
+          npx --yes acorn@8 --ecma2018 --module --silent \
+            custom_components/stars/www/stars-card.js
+
+      - name: Reken- en tekencontroles
+        run: node tests/browser/hemel_test.mjs
+
+      - name: Tag, manifest en const.py moeten dezelfde versie noemen
+        # Anders installeert HACS "v0.2.0" terwijl Home Assistant 0.1.0
+        # rapporteert, en klopt de updatemelding niet meer. VERSION hangt
+        # bovendien achter de kaart-URL, dus loopt die uit de pas dan blijft
+        # de browser de oude kaart tonen.
+        run: |
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          uit_tag="${tag#v}"
+          uit_manifest=$(python3 -c "import json; print(json.load(open('custom_components/stars/manifest.json'))['version'])")
+          uit_const=$(grep -oP '^VERSION\s*=\s*"\K[^"]+' custom_components/stars/const.py)
+          echo "tag: $uit_tag, manifest: $uit_manifest, const.py: $uit_const"
+          if [ "$uit_tag" != "$uit_manifest" ]; then
+            echo "::error::tag $tag hoort bij versie $uit_tag, maar manifest.json zegt $uit_manifest"
+            exit 1
+          fi
+          if [ "$uit_manifest" != "$uit_const" ]; then
+            echo "::error::manifest.json zegt $uit_manifest, const.py zegt $uit_const"
+            exit 1
+          fi
+
+      - name: Release publiceren
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          # --target maakt de tag aan als hij nog niet bestaat, zodat je een
+          # release ook met de hand kunt starten zonder eerst te taggen
+          gh release create "$tag" \
+            --title "$tag" \
+            --target "${{ github.sha }}" \
+            --generate-notes
