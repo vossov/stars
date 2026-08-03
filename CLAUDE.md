@@ -1,0 +1,201 @@
+# CLAUDE.md — Stars
+
+Context voor Claude Code. Lees dit vóór je iets wijzigt.
+
+## Wat dit is
+
+Home Assistant custom component die de sterrenhemel boven je huis op een
+dashboard zet: sterren, sterrenbeelden, zon, maan, planeten, satellieten en
+de horizon met de namen van wat daar staat. Bedoeld om overal ter wereld te
+werken; de locatie komt uit Home Assistant zelf.
+
+- Domein: `stars`
+- Entiteit: `sensor.stars` (toestand: Dag / Burgerlijke schemering /
+  Nautische schemering / Astronomische schemering / Nacht)
+- Kaart: `custom:stars-card`
+- Installatie: HACS (custom repository) of handmatig kopiëren
+- Configuratie: config flow
+
+## Werkafspraken
+
+- **Alle communicatie en codecommentaar in het Nederlands.**
+- **Nooit data verzinnen.** Ontbreekt een bron, laat het veld leeg en laat
+  de kaart dat onderdeel weglaten. Geen geraden sterposities, geen
+  passages zonder baangegevens, geen ijkpunten uit het hoofd. Sterdata
+  komt uit HYG en Stellarium en wordt door een script omgezet, niet met de
+  hand ingetypt.
+- **Benoem onzekerheid expliciet.** De README heeft een kop "Hoe
+  nauwkeurig is het?"; wat je verandert aan de rekenkant hoort daar terug
+  te komen.
+- Degradeer netjes: een mislukte fetch logt op debug- of waarschuwingsniveau
+  en geeft een lege lijst terug, nooit een exception naar boven.
+
+## De taakverdeling — lees dit eerst
+
+Dit is de belangrijkste ontwerpkeuze en de reden dat het bestand zo is
+opgedeeld:
+
+**De kaart doet alle astronomie.** Sterren, sterrenbeelden, zon, maan en
+planeten worden in de browser berekend, elke keer dat er getekend wordt.
+Dat moet ook: de tijdschuif laat je twaalf uur vooruit en achteruit kijken,
+en dat kan een sensor die elke tien minuten ververst niet leveren.
+
+**De sensor doet wat een browser slecht kan.** Twee dingen:
+
+1. **IJkpunten** uit OpenStreetMap. Een Overpass-vraag is zwaar en
+   Overpass draait op vrijwilligerswerk. Server-side, hooguit maandelijks,
+   bewaard in `.storage` — dus één vraag per installatie per maand, niet
+   één per browser per keer dat iemand de kaart opent.
+2. **Satellieten.** Vergt sgp4 en verse baangegevens. De sensor levert een
+   *spoor*: `[[unix-seconden, hoogte, azimut], …]` voor de komende twee uur,
+   alleen de punten boven de horizon. De kaart interpoleert daartussen en
+   heeft zo een vloeiende live positie zonder zelf SGP4 te hoeven doen.
+
+Wil je iets toevoegen, vraag dan eerst: kan de browser dit zelf? Zo ja, dan
+hoort het in de kaart.
+
+## Architectuur
+
+```
+custom_components/stars/
+  const.py          sleutels, standaardwaarden, grenzen, opslagnamen
+  __init__.py       config entry opzetten, herladen, de kaart registreren
+  config_flow.py    toevoegen en het optiescherm
+  sensor.py         coordinator + de ene sensor
+  www/stars-card.js de Lovelace-kaart, met de catalogus ingebakken
+tools/
+  bouw_catalogus.py bouwt de sterrencatalogus uit HYG + Stellarium
+```
+
+- `StarsCoordinator(DataUpdateCoordinator)` haalt alles op en krijgt de
+  opties uit de config entry mee. `self._opt(sleutel)` leest er één, met de
+  waarde uit `OPTION_DEFAULTS` als terugval — ook bij onzin in de opslag.
+- Wie een instelling toevoegt raakt vier plekken: `const.py` (`CONF_*`,
+  `DEFAULT_*`, `OPTION_DEFAULTS`), het schema in `config_flow.py`,
+  `strings.json` plus elke vertaling, en de tabel in de README.
+  `tests/test_repo.py` en `tests/test_kaart.py` falen als er één achterblijft.
+- `sgp4` blokkeert, dus `_reken_satellieten` draait via
+  `async_add_executor_job`. Het netwerkwerk loopt over
+  `async_get_clientsession` (aiohttp), niet over urllib.
+- Twee `Store`-caches: `stars_ijkpunten` (30 dagen, opnieuw bij verhuizen
+  of een andere straal) en `stars_tle` (8 uur).
+
+## De kaart
+
+`www/stars-card.js` is één bestand met vier lagen:
+
+1. **De catalogus**, tussen `/* ── catalogus: gegenereerd … ── */` en
+   `/* ── einde catalogus ── */`. Vier tekenreeksen base36. **Nooit met de
+   hand bijwerken** — draai `tools/bouw_catalogus.py`.
+2. **De rekenkant**: `naarAltAz`, `zonPositie`, `maanPositie`,
+   `planeetPositie`, `hemeltijden`, `satelliet_op`.
+3. **`class Hemel`**: tekent op een canvas en houdt de kijkrichting bij.
+   Wordt twee keer gebruikt — klein op de tegel (vast) en groot in het
+   venster (slepen, knijpen, tikken).
+4. **`class StarsCard`** en de editor.
+
+Achter de kaart-URL hangt `?v={VERSION}`; die constante in `const.py` moet
+gelijk blijven aan `version` in de manifest, anders blijft de browser na
+een update de oude kaart tonen. `tests/test_kaart.py` bewaakt dat.
+
+De kaart bouwt zijn DOM **één keer** op en werkt daarna alleen de inhoud
+bij. Ga niet terug naar `innerHTML` overschrijven bij elke `set hass`: dan
+verdwijnt het canvas en met hem de kijkrichting en de open dialoog.
+
+Wie een kaartoptie toevoegt raakt vier plekken: `setConfig`, de lijst
+`VELDEN` in de editor, het terugvalformulier eronder, en de optietabel in
+de README. Schrijf sleutels in `this._config` **voluit** (`view: view`,
+niet de verkorte vorm), want `tests/test_kaart.py` leest ze met een regex.
+
+## Valkuilen die al tijd hebben gekost
+
+**Planeten zijn geocentrisch, niet heliocentrisch.** Het prototype waar dit
+uit voortkomt rekende de heliocentrische positie uit en zette die
+rechtstreeks om naar RA/dec — zonder de aardpositie af te trekken. Venus
+en Mars stonden daardoor tientallen graden verkeerd. `planeetPositie` trekt
+`AARDE` eraf. De test die dit bewaakt is *de uitwijking van de
+binnenplaneten*: Mercurius komt nooit verder dan ~28° van de zon en Venus
+nooit verder dan ~47°. Zonder de aftrekking wandelen ze de hele dierenriem
+rond en faalt die test meteen.
+
+**Een satelliet staat niet op zijn grondspoor.** Datzelfde prototype nam de
+positie onder de satelliet en rekende die om alsof het een ster was. Een
+satelliet op 400 km hoogte staat dan bij de horizon terwijl hij in
+werkelijkheid recht boven je hoofd hangt. Daarom sgp4 plus
+`teme_naar_ecef` en `topocentrisch`, met de waarnemer op de WGS84-ellipsoïde.
+
+**De loodlijn op de ellipsoïde is niet de lijn naar het middelpunt.** Op
+onze breedte schelen die een vijfde graad. Wil je in een test een punt
+recht boven de waarnemer, gebruik dan `waarnemer_ecef(lat, lon, hoogte)` en
+niet de waarnemersvector maal een factor.
+
+**De maansikkel moet naar de zon wijzen.** De terminator is een halve
+ellips met halve as `r·(1−2k)`, en het geheel wordt gedraaid over de hoek
+naar de zon in beeldcoördinaten (`eenGraadRichting`). Laat je die draaiing
+weg, dan staat de sikkel scheef en klopt het beeld niet met wat je buiten
+ziet.
+
+**De catalogus staat op helderheid gesorteerd** en `_sterren` gebruikt
+`break` zodra de magnitude de grens passeert. Verander die volgorde niet
+zonder de tekenlus aan te passen.
+
+**Sternamen bevatten apostroffen.** "Bidelman's Helium Variable Star" brak
+het hele bestand tot `_js()` in het bouwscript kwam. Alles wat de generator
+in een JavaScript-string zet gaat daar doorheen.
+
+**Er zitten sterren zwakker dan 5,2 in de catalogus.** Twintig stuks, omdat
+een lijnfiguur ze nodig heeft. Ze staan achteraan en worden bijna nooit
+getekend, maar een test die "alles onder 5,2" eist faalt erop.
+
+## Testen
+
+De sandbox/CI kan **Overpass en Celestrak niet bereiken**. Verifieer daarom
+zo:
+
+- `pytest tests/` — pure functies uit `sensor.py`, met gestubte
+  HA-modules. Geen netwerk nodig. `sgp4` wordt wél echt gebruikt.
+- `node tests/browser/hemel_test.mjs` — de rekenkant én de tekenkant van
+  de kaart, met een canvas dat elk getal controleert dat erin gaat. Een
+  NaN geeft geen foutmelding maar een lege plek op het scherm.
+- `node --check custom_components/stars/www/stars-card.js` na elke
+  wijziging aan de kaart.
+- `python3 -m compileall custom_components/stars tools` na elke wijziging
+  aan Python.
+
+**Toets tegen iets wat je onafhankelijk weet**, niet tegen wat deze code
+zelf oplevert. Wat er nu ligt: de daglengte op de evening, de
+zonnedeclinatie bij de zonnewendes, de derde wet van Kepler, de maximale
+uitwijking van Mercurius en Venus, de omlooptijd uit de baanregels, de
+inclinatie als bovengrens voor de breedtegraad, en de gepubliceerde
+maximale helderheid van elke planeet. Vervang die niet door verwachtingen
+die je uit een testrun hebt overgenomen.
+
+De config flow is **niet in een draaiende Home Assistant beproefd**: de
+tests bouwen het optieschema op met gestubde HA-modules, wat niets zegt
+over de vraag of het scherm verschijnt en de entry laadt. Hetzelfde geldt
+voor de Overpass- en Celestrak-aanroepen: de parsers zijn getest, het
+ophalen zelf niet.
+
+## Bronnen
+
+| Wat | Bron | Hoe vaak |
+|---|---|---|
+| Sterren, namen, sterrenbeelden | HYG v41, Stellarium modern | bij het bouwen |
+| IJkpunten | Overpass (`overpass-api.de`, terugval `overpass.kumi.systems`) | maandelijks |
+| Satellietbanen | Celestrak `gp.php`, groepen `visual` en `stations`, anders per `CATNR` | elke 8 uur |
+
+De `User-Agent` (`AGENT` in `sensor.py`) noemt de integratie en de repo.
+Laat dat staan: Overpass en Celestrak willen weten wie er aanklopt.
+
+## Openstaande punten
+
+- De helderheid van Venus wordt met de wet van Lambert op haar helderst
+  ongeveer 0,7 magnitude te helder geschat. Een echte fasefunctie per
+  planeet zou dat oplossen; de vraag is of het de extra code waard is.
+- Saturnus krijgt geen ringcorrectie, dus zijn helderheid schommelt niet
+  mee met de ringstand.
+- Precessie wordt niet toegepast op de sterposities (J2000). Rond 2050
+  loopt dat op tot ongeveer een halve graad.
+- De schaduwtoets voor satellieten is cilindrisch; er is geen halfschaduw.
+- Er is nog geen manier om een sterrenbeeld op naam op te zoeken in het
+  venster.

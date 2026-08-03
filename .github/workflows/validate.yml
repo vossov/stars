@@ -1,0 +1,45 @@
+name: Validatie
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+jobs:
+  hassfest:
+    name: Hassfest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    name: HACS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hacs/action@main
+        with:
+          category: integration
+          ignore: brands
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pytest installeren
+        run: python -m pip install --upgrade pip pytest voluptuous
+      - name: Syntaxcontrole
+        run: python -m compileall -q custom_components/stars tools
+      - name: Syntaxcontrole van de kaart
+        run: node --check custom_components/stars/www/stars-card.js
+      - name: Rekencontroles op de kaart
+        run: node tests/browser/hemel_test.mjs
+      - name: Tests draaien
+        run: python -m pytest tests/ -q
