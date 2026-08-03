@@ -24,8 +24,8 @@
           "scan_minutes": "Verversen elke (minuten)"
         },
         "data_description": {
-          "landmark_radius_km": "Hoe ver rond je huis er bij OpenStreetMap wordt gezocht naar stations, torens, toppen en plaatsen.",
-          "landmark_max": "Ze worden over het kompas verdeeld, zodat de horizon niet in één richting dichtslibt. Nul laat ze weg.",
+          "landmark_radius_km": "Hoe ver rond je huis er bij OpenStreetMap wordt gezocht naar torens, masten, schoorstenen, molens, kerken en bergtoppen.",
+          "landmark_max": "Ze worden gekozen op hoe hoog ze boven de horizon uitsteken, en verdeeld over acht windstreken. Nul laat ze weg.",
           "extra_landmarks": "Eén per regel, als 'naam; breedtegraad; lengtegraad'. Bijvoorbeeld: Schoorsteen; 52.1106; 5.0334",
           "satellites": "Gescheiden door komma's. 25544 is het ISS, 48274 Tiangong en 20580 Hubble.",
           "pass_min_altitude": "Passages die lager blijven verdwijnen achter daken en bomen.",

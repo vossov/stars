@@ -814,27 +814,67 @@ class Hemel {
     ctx.textAlign = 'left';
 
     if (!this.opties.ijkpunten) return;
-    const lijst = this.gegevens.ijkpunten || [];
+    this._ijkpunten(lat, lon);
+  }
+
+  /** De ijkpunten op de horizon, elk op zijn ware peiling.
+   *
+   * Kent de sensor de hoogte, dan staat het punt op de hoek waaronder je
+   * het werkelijk ziet, met een lijntje omlaag naar de horizon — zoals een
+   * toren die boven de daken uitsteekt. Zonder hoogte blijft het op de
+   * horizonlijn en wordt het lichter getekend: dat is een richting, geen
+   * object.
+   */
+  _ijkpunten(lat, lon) {
+    const ctx = this.ctx;
     const bezet = [];
     ctx.font = '9.5px system-ui, sans-serif';
+
+    // hoogste eerst, zodat het opvallendste punt de plek krijgt als twee
+    // namen elkaar in de weg zitten
+    const lijst = [...(this.gegevens.ijkpunten || [])].sort(
+      (a, b) => (b.elevation_deg || 0) - (a.elevation_deg || 0)
+    );
+
     for (const l of lijst) {
       const az = Number.isFinite(l.bearing) ? l.bearing : peiling(lat, lon, l.lat, l.lon);
       let dAz = az - this.az;
       while (dAz > 180) dAz -= 360;
       while (dAz < -180) dAz += 360;
-      if (Math.abs(dAz) > this.fov * 0.62) continue;
-      const p = this._punt(0, az);
-      if (!p || p.x < 2 || p.x > this.W - 2) continue;
+      if (Math.abs(dAz) > this.fov * 0.55) continue;
+
+      const grond = this._punt(0, az);
+      if (!grond || grond.x < 2 || grond.x > this.W - 2) continue;
+
+      const hoek = Number(l.elevation_deg);
+      const staandOp = Number.isFinite(hoek) && hoek > 0;
+      const top = staandOp ? this._punt(hoek, az) : grond;
+      if (!top) continue;
+
       const naam = l.name || '';
       const breedte = ctx.measureText(naam).width;
-      const x = Math.max(2, Math.min(this.W - breedte - 2, p.x - breedte / 2));
+      const x = Math.max(2, Math.min(this.W - breedte - 2, top.x - breedte / 2));
+      const y = staandOp ? top.y - 6 : grond.y + 35;
       // niet over elkaar heen schrijven
-      if (bezet.some((b) => x < b.x + b.w + 4 && x + breedte + 4 > b.x)) continue;
-      bezet.push({ x, w: breedte });
-      ctx.strokeStyle = 'rgba(210,155,90,0.5)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y + 24); ctx.stroke();
-      ctx.fillStyle = 'rgba(222,172,112,0.92)';
-      ctx.fillText(naam, x, p.y + 35);
+      if (bezet.some((b) => x < b.x + b.w + 5 && x + breedte + 5 > b.x
+                            && Math.abs(y - b.y) < 12)) continue;
+      bezet.push({ x, w: breedte, y });
+
+      if (staandOp) {
+        // het silhouet: een streepje op de top en een lijn naar de grond
+        ctx.strokeStyle = 'rgba(214,164,100,0.75)'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(grond.x, grond.y); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(top.x - 3, top.y); ctx.lineTo(top.x + 3, top.y);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(232,186,126,0.95)';
+      } else {
+        ctx.strokeStyle = 'rgba(210,155,90,0.35)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(grond.x, grond.y); ctx.lineTo(grond.x, grond.y + 24);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(214,166,110,0.7)';
+      }
+      ctx.fillText(naam, x, y);
     }
   }
 
@@ -1010,10 +1050,16 @@ function blokIjkpunten(ijkpunten, bron) {
   }
   const regels = [...ijkpunten]
     .sort((a, b) => a.bearing - b.bearing)
-    .map((l) => `<li class="klik" data-kijk="${Number(l.bearing).toFixed(1)},8">
-      <span class="naam">${esc(l.name)}</span>
-      <span class="wrd">${esc(kompas(l.bearing))} ${Math.round(l.bearing)}° ·
-      ${Number(l.distance_km).toFixed(1)} km</span></li>`).join('');
+    .map((l) => {
+      const hoek = Number(l.elevation_deg);
+      const staandOp = Number.isFinite(hoek) && hoek > 0;
+      // hoe hoog het boven de horizon uitsteekt; alleen als we het weten
+      const hoogte = staandOp ? ` · ${hoek.toFixed(1)}° boven de horizon` : '';
+      return `<li class="klik" data-kijk="${Number(l.bearing).toFixed(1)},8">
+        <span class="naam">${esc(l.name)}</span>
+        <span class="wrd">${esc(kompas(l.bearing))} ${Math.round(l.bearing)}° ·
+        ${Number(l.distance_km).toFixed(1)} km${hoogte}</span></li>`;
+    }).join('');
   return `<section><h3>Op de horizon</h3><ol>${regels}</ol>
     ${bron ? `<p class="bron">${esc(bron)}</p>` : ''}</section>`;
 }

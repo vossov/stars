@@ -187,10 +187,13 @@ def test_de_overpass_vraag_is_compleet(hemel):
     assert vraag.startswith("[out:json]")
     assert vraag.rstrip().endswith("out center;")
     assert "around:25000,52.10000,5.00000" in vraag
-    for sleutel in ("railway", "natural", "man_made", "place", "historic", "tourism"):
+    for sleutel in ("railway", "natural", "man_made", "place", "historic", "building"):
         assert f'["{sleutel}"~' in vraag
     assert '["name"]' in vraag, "zonder naam is een ijkpunt nutteloos"
     assert vraag.count("(") == vraag.count(")")
+    # dorpen, haltes en uitzichtpunten worden niet meer opgevraagd
+    for weg in ("village", "halt", "viewpoint", "monument"):
+        assert weg not in vraag, f"{weg} wordt nog steeds opgehaald"
 
 
 def _element(soort, tags, lat=None, lon=None, center=None):
@@ -204,16 +207,17 @@ def _element(soort, tags, lat=None, lon=None, center=None):
 
 def test_overpass_wordt_omgezet_naar_peilingen(hemel):
     data = {"elements": [
-        _element("node", {"name": "Station Noord", "railway": "station"}, 52.2, 5.045),
+        _element("node", {"name": "Mast Noord", "man_made": "mast", "height": "120"},
+                 52.2, 5.045),
         _element("node", {"name": "Station Zuid", "railway": "station"}, 52.0, 5.045),
         _element("way", {"name": "Kasteel", "historic": "castle"}, center=(52.105, 5.2)),
     ]}
     punten = {p["name"]: p for p in hemel.verwerk_overpass(data, *UTRECHT)}
-    assert set(punten) == {"Station Noord", "Station Zuid", "Kasteel"}
-    assert punten["Station Noord"]["bearing"] == pytest.approx(0, abs=0.1)
+    assert set(punten) == {"Mast Noord", "Station Zuid", "Kasteel"}
+    assert punten["Mast Noord"]["bearing"] == pytest.approx(0, abs=0.1)
     assert punten["Station Zuid"]["bearing"] == pytest.approx(180, abs=0.1)
     assert punten["Kasteel"]["bearing"] == pytest.approx(90, abs=1.0)
-    assert punten["Station Noord"]["kind"] == "station"
+    assert punten["Mast Noord"]["kind"] == "toren"
     assert punten["Kasteel"]["distance_km"] > 5
 
 
@@ -222,14 +226,26 @@ def test_naamloze_en_plaatsloze_elementen_vallen_af(hemel):
         _element("node", {"railway": "station"}, 52.2, 5.0),          # geen naam
         _element("node", {"name": "Zwevend", "railway": "station"}),   # geen plaats
         _element("node", {"name": "Bankje", "amenity": "bench"}, 52.2, 5.0),  # geen soort
-        _element("node", {"name": "Thuis", "place": "village"}, *UTRECHT),    # te dichtbij
+        _element("node", {"name": "Thuis", "place": "city"}, *UTRECHT),       # te dichtbij
     ]}
     assert hemel.verwerk_overpass(data, *UTRECHT) == []
 
 
-def test_een_top_wint_van_een_dorp_bij_dezelfde_naam(hemel):
+def test_wat_geen_herkenningspunt_is_valt_af(hemel):
+    """Dorpen, haltes, monumenten en uitzichtpunten zijn richtingen, geen
+    objecten aan de horizon; die horen er niet meer bij te zitten."""
     data = {"elements": [
-        _element("node", {"name": "Hoogte", "place": "village"}, 52.2, 5.0),
+        _element("node", {"name": "Dorpje", "place": "village"}, 52.2, 5.0),
+        _element("node", {"name": "Halte", "railway": "halt"}, 52.2, 5.0),
+        _element("node", {"name": "Beeld", "historic": "monument"}, 52.2, 5.0),
+        _element("node", {"name": "Bankje met uitzicht", "tourism": "viewpoint"}, 52.2, 5.0),
+    ]}
+    assert hemel.verwerk_overpass(data, *UTRECHT) == []
+
+
+def test_een_top_wint_van_een_stad_bij_dezelfde_naam(hemel):
+    data = {"elements": [
+        _element("node", {"name": "Hoogte", "place": "city"}, 52.2, 5.0),
         _element("node", {"name": "Hoogte", "natural": "peak", "ele": "300"}, 52.2, 5.0),
     ]}
     punten = hemel.verwerk_overpass(data, *UTRECHT)
@@ -242,46 +258,172 @@ def test_lege_invoer_geeft_een_lege_lijst(hemel):
     assert hemel.verwerk_overpass(None, *UTRECHT) == []
 
 
+# ── hoekhoogte: staat het op je skyline? ────────────────────────────
+
+def test_de_hoekhoogte_is_de_verhouding_van_hoogte_en_afstand(hemel):
+    """Honderd meter op een kilometer: bijna 5,7 graden.
+
+    Op die afstand valt de kromming van de aarde nog vrijwel weg, dus de
+    uitkomst hoort dicht bij de eenvoudige arctangens te liggen.
+    """
+    verwacht = math.degrees(math.atan2(100, 1000))
+    assert hemel.hoekhoogte(100, 0, 1000) == pytest.approx(verwacht, abs=0.01)
+
+
+def test_de_kromming_van_de_aarde_telt_mee(hemel):
+    """Op 25 km zakt de horizon ongeveer 43 meter weg.
+
+    Een toren van 40 meter is daar dus niet meer te zien, terwijl de kale
+    verhouding hoogte/afstand nog een positieve hoek geeft.
+    """
+    daling = 25000 ** 2 / hemel.KROMMING
+    assert daling == pytest.approx(43, abs=3)
+    assert hemel.hoekhoogte(40, 0, 25000) < 0
+    assert hemel.hoekhoogte(200, 0, 25000) > 0
+
+
+def test_de_eigen_hoogte_van_de_waarnemer_telt_mee(hemel):
+    """De hoek is die vanaf jouw ooghoogte, niet vanaf zeeniveau.
+
+    Ga je zelf hoger staan, dan komt dezelfde top lager in beeld — je kijkt
+    er meer op neer. En een top die onder je eigen hoogte ligt, ligt onder
+    de horizon.
+    """
+    vanaf_zee = hemel.hoekhoogte(300, 0, 30000)
+    vanaf_heuvel = hemel.hoekhoogte(300, 200, 30000)
+    assert vanaf_heuvel < vanaf_zee
+    assert hemel.hoekhoogte(300, 400, 30000) < 0
+
+
+def test_een_lengte_uit_de_tags_wordt_gelezen(hemel):
+    assert hemel._meters("112") == pytest.approx(112)
+    assert hemel._meters("112 m") == pytest.approx(112)
+    assert hemel._meters("112.5m") == pytest.approx(112.5)
+    assert hemel._meters("112,5") == pytest.approx(112.5)
+    assert hemel._meters("100 ft") == pytest.approx(30.48, abs=0.01)
+    assert hemel._meters("100'") == pytest.approx(30.48, abs=0.01)
+    assert hemel._meters(None) is None
+    assert hemel._meters("") is None
+    assert hemel._meters("hoog") is None
+    assert hemel._meters("12 stories") is None, "onbekende eenheid is niet te raden"
+
+
+def test_een_toren_krijgt_zijn_ware_hoekhoogte(hemel):
+    """De Domtoren is 112 meter en staat op 5,4 km: ruim een graad."""
+    data = {"elements": [_element(
+        "way", {"name": "Domtoren", "man_made": "tower", "height": "112"},
+        center=(52.0907, 5.1214))]}
+    punt = hemel.verwerk_overpass(data, *UTRECHT, 0)[0]
+    assert punt["distance_km"] == pytest.approx(5.4, abs=0.3)
+    assert punt["elevation_deg"] == pytest.approx(1.15, abs=0.15)
+
+
+def test_een_bergtop_gebruikt_zijn_hoogte_boven_zeeniveau(hemel):
+    """`ele` is de top zelf, en de waarnemer staat er onder."""
+    data = {"elements": [_element(
+        "node", {"name": "Top", "natural": "peak", "ele": "1500"}, 52.4, 5.045)]}
+    punt = hemel.verwerk_overpass(data, *UTRECHT, 100)[0]
+    afstand = punt["distance_km"] * 1000
+    verwacht = hemel.hoekhoogte(1500, 100, afstand)
+    assert punt["elevation_deg"] == pytest.approx(verwacht, abs=0.01)
+
+
+def test_wat_achter_de_horizon_wegvalt_wordt_weggelaten(hemel):
+    """Een lage toren ver weg is aantoonbaar niet te zien; dan tonen we hem niet."""
+    data = {"elements": [_element(
+        "node", {"name": "Laag en ver", "man_made": "tower", "height": "20"},
+        52.4, 5.045)]}
+    assert hemel.verwerk_overpass(data, *UTRECHT, 0) == []
+
+
+def test_zonder_hoogte_blijft_het_punt_staan_als_richting(hemel):
+    """Niet weten is iets anders dan weten dat het niet zichtbaar is."""
+    data = {"elements": [_element(
+        "node", {"name": "Toren zonder maat", "man_made": "tower"}, 52.2, 5.045)]}
+    punt = hemel.verwerk_overpass(data, *UTRECHT, 0)[0]
+    assert punt["elevation_deg"] is None
+
+
+def test_een_station_krijgt_geen_hoekhoogte(hemel):
+    """De hoogte van een stationsgebouw zegt niets over je skyline."""
+    data = {"elements": [_element(
+        "node", {"name": "Station", "railway": "station", "height": "30"},
+        52.2, 5.045)]}
+    assert hemel.verwerk_overpass(data, *UTRECHT, 0)[0]["elevation_deg"] is None
+
+
+def _kandidaat(naam, peiling_, hoek=None, afstand=10.0, soort="toren", gewicht=80):
+    """Een kandidaat zoals verwerk_overpass hem oplevert."""
+    return {
+        "name": naam, "lat": 52.2, "lon": 5.045, "kind": soort,
+        "bearing": peiling_, "distance_km": afstand, "elevation_deg": hoek,
+        "_laag": 0 if hoek is not None else 1,
+        "_score": hoek if hoek is not None else gewicht,
+    }
+
+
 def test_de_keuze_verdeelt_de_ijkpunten_over_het_kompas(hemel):
     """Twintig punten in het noorden en één in het zuiden: die ene moet mee."""
-    kandidaten = [
-        {"name": f"Noord {i}", "lat": 52.2, "lon": 5.045, "kind": "station",
-         "bearing": 1.0 + i * 0.1, "distance_km": 10, "score": 75}
-        for i in range(20)
-    ]
-    kandidaten.append({"name": "Zuid", "lat": 52.0, "lon": 5.045, "kind": "dorp",
-                       "bearing": 180.0, "distance_km": 12, "score": 20})
+    kandidaten = [_kandidaat(f"Noord {i}", 1.0 + i * 0.1, 0.5) for i in range(20)]
+    kandidaten.append(_kandidaat("Zuid", 180.0, 0.2))
     gekozen = hemel.kies_ijkpunten(kandidaten, 6)
     assert len(gekozen) == 6
     assert "Zuid" in [p["name"] for p in gekozen]
 
 
-def test_de_keuze_houdt_zich_aan_het_maximum(hemel):
+def test_bij_een_laag_maximum_wint_wat_het_hoogst_uitsteekt(hemel):
+    """Niet gewoon de eerste sectoren van het kompas pakken.
+
+    Het beste punt staat hier in het westen; met een maximum van twee moet
+    het er hoe dan ook bij zitten, ook al ligt het achteraan in de cirkel.
+    """
     kandidaten = [
-        {"name": f"P{i}", "lat": 52.2, "lon": 5.0, "kind": "dorp",
-         "bearing": i * 7.0 % 360, "distance_km": 5, "score": 30}
-        for i in range(100)
+        _kandidaat("Noord laag", 10.0, 0.2),
+        _kandidaat("Oost laag", 100.0, 0.3),
+        _kandidaat("Zuid laag", 190.0, 0.25),
+        _kandidaat("West hoog", 280.0, 4.0),
     ]
+    namen = [p["name"] for p in hemel.kies_ijkpunten(kandidaten, 2)]
+    assert "West hoog" in namen
+
+
+def test_wat_je_kunt_zien_gaat_voor_een_richting(hemel):
+    """Een punt met bekende hoogte wint van een punt zonder, ook al is dat
+    van een 'betere' soort."""
+    kandidaten = [
+        _kandidaat("Bekende toren", 10.0, 0.4),
+        _kandidaat("Onbekende top", 20.0, None, soort="top", gewicht=90),
+    ]
+    gekozen = hemel.kies_ijkpunten(kandidaten, 1)
+    assert gekozen[0]["name"] == "Bekende toren"
+
+
+def test_de_keuze_houdt_zich_aan_het_maximum(hemel):
+    kandidaten = [_kandidaat(f"P{i}", i * 7.0 % 360, 0.5) for i in range(100)]
     for maximum in (0, 1, 5, 24, 60):
         assert len(hemel.kies_ijkpunten(kandidaten, maximum)) == maximum
     assert hemel.kies_ijkpunten([], 10) == []
 
 
-def test_de_keuze_geeft_de_score_niet_door(hemel):
+def test_de_keuze_geeft_de_hulpvelden_niet_door(hemel):
     """De score is een hulpmiddel bij het kiezen, geen gegeven voor de kaart."""
-    kandidaten = [{"name": "A", "lat": 52.2, "lon": 5.0, "kind": "top",
-                   "bearing": 10.0, "distance_km": 5, "score": 90}]
-    assert "score" not in hemel.kies_ijkpunten(kandidaten, 5)[0]
+    gekozen = hemel.kies_ijkpunten([_kandidaat("A", 10.0, 1.2)], 5)[0]
+    assert set(gekozen) == set(hemel.VELDEN_IJKPUNT)
+    assert not any(s.startswith("_") for s in gekozen)
 
 
 def test_de_keuze_staat_op_peiling_gesorteerd(hemel):
-    kandidaten = [
-        {"name": f"P{i}", "lat": 52.2, "lon": 5.0, "kind": "dorp",
-         "bearing": b, "distance_km": 5, "score": 30}
-        for i, b in enumerate([300.0, 20.0, 190.0, 95.0])
-    ]
+    kandidaten = [_kandidaat(f"P{i}", b, 0.5)
+                  for i, b in enumerate([300.0, 20.0, 190.0, 95.0])]
     peilingen = [p["bearing"] for p in hemel.kies_ijkpunten(kandidaten, 10)]
     assert peilingen == sorted(peilingen)
+
+
+def test_de_kaart_krijgt_van_elk_ijkpunt_dezelfde_velden(hemel):
+    """Eigen ijkpunten en die uit Overpass moeten er hetzelfde uitzien."""
+    uit_osm = hemel.kies_ijkpunten([_kandidaat("A", 10.0, 1.2)], 5)[0]
+    eigen = hemel.lees_extra_ijkpunten("B; 52.2; 5.045", *UTRECHT)[0]
+    assert set(uit_osm) == set(eigen)
 
 
 # ── eigen ijkpunten ─────────────────────────────────────────────────

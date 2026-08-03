@@ -52,6 +52,7 @@ from .const import (
     OPSLAG_TLE,
     OPSLAG_VERSIE,
     OPTION_DEFAULTS,
+    OPZET_IJKPUNTEN,
     TLE_UREN,
     VERSION,
 )
@@ -240,22 +241,83 @@ def in_zonlicht(r_eci: tuple[float, float, float], jd: float) -> bool:
 
 # ── Overpass ────────────────────────────────────────────────────────
 
-# Wat een ijkpunt bruikbaar maakt: je moet het van veraf herkennen. De
-# volgorde is het gewicht bij de keuze; hoger wint binnen een sector.
+# Wat een ijkpunt bruikbaar maakt is niet wát het is, maar of je het van
+# je stoep af ziet staan. Een station op een kilometer gaat schuil achter
+# de huizen; een mast op vijftien kilometer steekt boven de daken uit.
+# Daarom wordt er in de eerste plaats op hoekhoogte gekozen, en pas als
+# die onbekend is op deze soorten.
+#
+# Het gewicht geldt alleen voor die terugval. Dorpen, haltes, monumenten
+# en uitzichtpunten staan er niet meer tussen: dat zijn richtingen, geen
+# herkenningspunten.
 SOORTEN: tuple[tuple[str, str, str, int], ...] = (
     ("natural", "^(peak|volcano)$", "top", 90),
     ("man_made", "^(lighthouse)$", "vuurtoren", 85),
-    ("man_made", "^(tower|communications_tower)$", "toren", 80),
-    ("railway", "^(station)$", "station", 75),
-    ("historic", "^(castle)$", "kasteel", 65),
-    ("man_made", "^(water_tower|windmill|chimney|obelisk)$", "bouwwerk", 60),
-    ("railway", "^(halt)$", "halte", 55),
-    ("tourism", "^(viewpoint)$", "uitzicht", 45),
-    ("historic", "^(monument|tower)$", "monument", 40),
-    ("place", "^(city)$", "stad", 35),
-    ("place", "^(town)$", "plaats", 30),
-    ("place", "^(village)$", "dorp", 20),
+    ("man_made", "^(tower|communications_tower|mast)$", "toren", 80),
+    ("man_made", "^(chimney)$", "schoorsteen", 75),
+    ("man_made", "^(water_tower)$", "watertoren", 70),
+    ("man_made", "^(windmill|obelisk)$", "bouwwerk", 60),
+    ("building", "^(church|cathedral|chapel)$", "kerk", 55),
+    ("historic", "^(castle)$", "kasteel", 50),
+    # Stations en plaatsnamen blijven als bodem in de lijst staan: in een
+    # vlakke, boomrijke omgeving is een richting beter dan niets.
+    ("railway", "^(station)$", "station", 25),
+    ("place", "^(city)$", "stad", 20),
+    ("place", "^(town)$", "plaats", 15),
 )
+
+# Alleen deze soorten worden op hun ware hoogte gezet als OpenStreetMap
+# die kent; bij een station zegt de hoogte van het gebouw niets.
+HOOG_GENOEG_OM_TE_ZIEN = {"top", "vuurtoren", "toren", "schoorsteen",
+                          "watertoren", "bouwwerk", "kerk", "kasteel"}
+
+# Onder deze hoekhoogte staat iets niet op je skyline. Een tiende graad is
+# zes boogminuten: nog goed te zien, maar minder is een speldenknop.
+MIN_HOEKHOOGTE = 0.1
+
+# De aarde kromt weg onder de horizon, en de dampkring buigt het licht een
+# stukje terug. Bij de gebruikelijke refractiefactor 1,13 daalt een punt op
+# afstand d met d²/(2·1,13·R) — op 25 km is dat al 43 meter, genoeg om een
+# lage toren volledig achter de horizon te laten verdwijnen.
+KROMMING = 2 * 1.13 * 6371000.0
+
+# Acht sectoren van vijfenveertig graden. Ruimer dan de vierentwintig van
+# eerder, want er worden er nu veel minder getoond en dan is spreiding over
+# de windstreken genoeg.
+SECTOR_GRADEN = 45
+
+
+def _meters(waarde) -> float | None:
+    """Een lengte uit een OSM-tag, in meters. Onleesbaar geeft None terug."""
+    if waarde is None:
+        return None
+    tekst = str(waarde).strip().replace(",", ".")
+    if not tekst:
+        return None
+    getal = re.match(r"^-?\d+(?:\.\d+)?", tekst)
+    if not getal:
+        return None
+    meters = float(getal.group(0))
+    rest = tekst[getal.end():].strip().lower()
+    if rest.startswith("'") or rest.startswith("ft") or rest.startswith("feet"):
+        meters *= 0.3048
+    elif rest and not rest.startswith("m"):
+        return None                       # onbekende eenheid: niet gokken
+    return meters
+
+
+def hoekhoogte(top_m: float, waarnemer_m: float, afstand_m: float) -> float | None:
+    """Hoe hoog iets boven de horizon uitsteekt, in graden.
+
+    De kromming van de aarde en de refractie zitten erin verwerkt, zodat
+    iets wat in werkelijkheid achter de horizon wegvalt ook een negatieve
+    hoek krijgt.
+    """
+    if afstand_m <= 0:
+        return None
+    daling = afstand_m * afstand_m / KROMMING
+    zichtbaar = top_m - waarnemer_m - daling
+    return math.atan2(zichtbaar, afstand_m) * R2D
 
 
 def bouw_overpass_query(lat: float, lon: float, straal_m: int) -> str:
@@ -265,6 +327,8 @@ def bouw_overpass_query(lat: float, lon: float, straal_m: int) -> str:
         for vorm in ("node", "way"):
             if vorm == "way" and sleutel in ("place", "railway"):
                 continue          # plaatsen en stations staan als knoop
+            if vorm == "node" and sleutel == "building":
+                continue          # een gebouw is altijd een vlak
             regels.append(
                 f'  {vorm}(around:{straal_m},{lat:.5f},{lon:.5f})'
                 f'["{sleutel}"~"{patroon}"]["name"];'
@@ -275,8 +339,17 @@ def bouw_overpass_query(lat: float, lon: float, straal_m: int) -> str:
     return f"[out:json][timeout:90];\n(\n{binnenwerk}\n);\nout center;"
 
 
-def verwerk_overpass(data: dict, lat: float, lon: float) -> list[dict]:
-    """Zet het antwoord van Overpass om in ijkpunten met peiling en afstand."""
+def verwerk_overpass(
+    data: dict, lat: float, lon: float, waarnemer_m: float = 0.0
+) -> list[dict]:
+    """Zet het antwoord van Overpass om in ijkpunten.
+
+    Elk punt krijgt zijn peiling, zijn afstand, en waar de gegevens het
+    toelaten zijn hoekhoogte. Wat aantoonbaar achter de horizon wegvalt
+    wordt weggelaten; wat geen hoogte in de gegevens heeft blijft staan als
+    richting, want niet weten is iets anders dan weten dat het niet zichtbaar
+    is.
+    """
     uit: dict[str, dict] = {}
     for element in (data or {}).get("elements", []):
         tags = element.get("tags") or {}
@@ -304,16 +377,33 @@ def verwerk_overpass(data: dict, lat: float, lon: float) -> list[dict]:
         if d < 0.05:
             continue                      # je eigen huis is geen ijkpunt
 
-        # een hoge top of toren telt zwaarder; hoogte staat lang niet altijd
-        # in de gegevens, dus het is een bonus en geen voorwaarde
-        try:
-            hoogte = float(str(tags.get("ele") or tags.get("height") or 0).split()[0])
-        except (TypeError, ValueError):
-            hoogte = 0.0
+        hoek = None
+        if soort in HOOG_GENOEG_OM_TE_ZIEN:
+            zee = _meters(tags.get("ele"))
+            boven_grond = _meters(tags.get("height") or tags.get("building:height"))
+            top = None
+            if zee is not None and boven_grond is not None:
+                top = zee + boven_grond
+            elif zee is not None:
+                top = zee                 # een bergtop: ele ís de top
+            elif boven_grond is not None:
+                # hoogte boven de grond, en die grond kennen we niet; de
+                # aanname is dat hij op onze hoogte ligt
+                top = waarnemer_m + boven_grond
+            if top is not None:
+                hoek = hoekhoogte(top, waarnemer_m, d * 1000.0)
+                if hoek < MIN_HOEKHOOGTE:
+                    continue              # aantoonbaar niet te zien
+                hoek = round(hoek, 3)
+
+        # Wat je kunt zien gaat vóór; daarbinnen wint wat het hoogst
+        # uitsteekt. Zonder hoogtegegeven telt de soort, en dan liever iets
+        # ver weg, want dat staat eerder op de skyline dan iets om de hoek.
+        laag = 0 if hoek is not None else 1
+        score = hoek if hoek is not None else gewicht + min(d / 10.0, 5.0)
 
         bestaand = uit.get(naam)
-        score = gewicht + min(hoogte / 100.0, 20.0)
-        if bestaand and bestaand["score"] >= score:
+        if bestaand and (bestaand["_laag"], -bestaand["_score"]) <= (laag, -score):
             continue
         uit[naam] = {
             "name": naam,
@@ -322,45 +412,52 @@ def verwerk_overpass(data: dict, lat: float, lon: float) -> list[dict]:
             "kind": soort,
             "bearing": round(peiling(lat, lon, float(elat), float(elon)), 2),
             "distance_km": round(d, 2),
-            "score": score,
+            "elevation_deg": hoek,
+            "_laag": laag,
+            "_score": score,
         }
     return list(uit.values())
+
+
+VELDEN_IJKPUNT = ("name", "lat", "lon", "kind", "bearing", "distance_km",
+                  "elevation_deg")
 
 
 def kies_ijkpunten(kandidaten: list[dict], maximum: int) -> list[dict]:
     """Kies een handzame verdeling rondom het kompas.
 
-    Vierentwintig sectoren van vijftien graden, per sector het meest
-    opvallende punt, en pas daarna de tweede ronde. Zonder die spreiding
-    komt alles uit de richting van de dichtstbijzijnde stad en blijft de
-    rest van de horizon leeg.
+    Acht sectoren, per ronde uit elke sector het beste punt. Zonder die
+    spreiding komt alles uit de richting van de dichtstbijzijnde stad en
+    blijft de rest van de horizon leeg — maar binnen een ronde gaat het
+    best zichtbare punt vóór, zodat een laag maximum niet gewoon de eerste
+    sectoren van het kompas pakt.
     """
     if maximum <= 0 or not kandidaten:
         return []
 
+    def rang(p):
+        # eerst wat je kunt zien, dan wat het hoogst uitsteekt
+        return (p.get("_laag", 1), -p.get("_score", 0), p["distance_km"])
+
     sectoren: dict[int, list[dict]] = {}
     for k in kandidaten:
-        sector = int(k["bearing"] // 15) % 24
+        sector = int(k["bearing"] // SECTOR_GRADEN) % (360 // SECTOR_GRADEN)
         sectoren.setdefault(sector, []).append(k)
     for lijst in sectoren.values():
-        lijst.sort(key=lambda x: (-x["score"], x["distance_km"]))
+        lijst.sort(key=rang)
 
     uit: list[dict] = []
     ronde = 0
     while len(uit) < maximum:
-        toegevoegd = False
-        for sector in sorted(sectoren):
-            lijst = sectoren[sector]
-            if ronde < len(lijst) and len(uit) < maximum:
-                uit.append(lijst[ronde])
-                toegevoegd = True
-        if not toegevoegd:
+        deze_ronde = [lijst[ronde] for lijst in sectoren.values() if ronde < len(lijst)]
+        if not deze_ronde:
             break
+        deze_ronde.sort(key=rang)
+        uit.extend(deze_ronde[:maximum - len(uit)])
         ronde += 1
 
     uit.sort(key=lambda x: x["bearing"])
-    return [{s: p[s] for s in ("name", "lat", "lon", "kind", "bearing", "distance_km")}
-            for p in uit]
+    return [{s: p[s] for s in VELDEN_IJKPUNT} for p in uit]
 
 
 def lees_extra_ijkpunten(tekst: str, lat: float, lon: float) -> list[dict]:
@@ -394,6 +491,9 @@ def lees_extra_ijkpunten(tekst: str, lat: float, lon: float) -> list[dict]:
             "kind": "eigen",
             "bearing": round(peiling(lat, lon, plat, plon), 2),
             "distance_km": round(afstand_km(lat, lon, plat, plon), 2),
+            # zonder hoogte in de opgave staat een eigen ijkpunt op de
+            # horizonlijn, net als een punt waarvan OSM de hoogte niet kent
+            "elevation_deg": None,
         })
     return uit
 
@@ -547,7 +647,7 @@ class StarsCoordinator(DataUpdateCoordinator):
 
     # ── ijkpunten ───────────────────────────────────────────────────
 
-    async def _laad_ijkpunten(self, lat: float, lon: float) -> None:
+    async def _laad_ijkpunten(self, lat: float, lon: float, hoogte: float) -> None:
         """Uit de opslag, of anders bij Overpass."""
         straal = int(self._opt(CONF_RADIUS_KM))
         if self._ijkpunten is None:
@@ -562,7 +662,7 @@ class StarsCoordinator(DataUpdateCoordinator):
         if self._ijk_moment and self._vers(self._ijk_moment, IJKPUNTEN_DAGEN * 24):
             return
 
-        punten, bron = await self._haal_overpass(lat, lon, straal)
+        punten, bron = await self._haal_overpass(lat, lon, straal, hoogte)
         if punten is None:
             return                        # mislukt: houd wat we hadden
 
@@ -572,13 +672,17 @@ class StarsCoordinator(DataUpdateCoordinator):
         self._ijk_moment = nu
         await self._ijk_opslag.async_save({
             "lat": round(lat, 4), "lon": round(lon, 4), "straal": straal,
+            "opzet": OPZET_IJKPUNTEN,
             "punten": punten, "bron": bron, "moment": nu,
         })
 
     @staticmethod
     def _bruikbaar(bewaard: dict, lat: float, lon: float, straal: int) -> bool:
-        """Slaat de opslag nog op deze plek en deze straal?"""
+        """Slaat de opslag nog op deze plek, deze straal en deze opzet?"""
         if not bewaard or bewaard.get("straal") != straal:
+            return False
+        if bewaard.get("opzet") != OPZET_IJKPUNTEN:
+            # de manier van kiezen is veranderd; oude punten missen velden
             return False
         try:
             verschoven = afstand_km(lat, lon, float(bewaard["lat"]), float(bewaard["lon"]))
@@ -598,7 +702,7 @@ class StarsCoordinator(DataUpdateCoordinator):
         return datetime.now(timezone.utc) - toen < timedelta(hours=uren)
 
     async def _haal_overpass(
-        self, lat: float, lon: float, straal_km: int
+        self, lat: float, lon: float, straal_km: int, hoogte: float
     ) -> tuple[list[dict] | None, str]:
         """Vraagt Overpass om alles met een naam in de buurt."""
         vraag = bouw_overpass_query(lat, lon, straal_km * 1000)
@@ -618,11 +722,13 @@ class StarsCoordinator(DataUpdateCoordinator):
                 _LOGGER.debug("Overpass %s mislukt: %s", adres, err)
                 continue
 
-            kandidaten = verwerk_overpass(data, lat, lon)
+            kandidaten = verwerk_overpass(data, lat, lon, hoogte)
             gekozen = kies_ijkpunten(kandidaten, int(self._opt(CONF_LANDMARK_MAX)))
+            met_hoogte = sum(1 for p in gekozen if p["elevation_deg"] is not None)
             _LOGGER.info(
-                "%s ijkpunten gevonden binnen %s km, %s getoond",
-                len(kandidaten), straal_km, len(gekozen),
+                "%s bruikbare ijkpunten binnen %s km, %s getoond waarvan %s "
+                "op ware hoogte",
+                len(kandidaten), straal_km, len(gekozen), met_hoogte,
             )
             return gekozen, "OpenStreetMap via Overpass"
 
@@ -767,7 +873,7 @@ class StarsCoordinator(DataUpdateCoordinator):
             )
             return {"latitude": None, "longitude": None, "toestand": "Onbekend"}
 
-        await self._laad_ijkpunten(lat, lon)
+        await self._laad_ijkpunten(lat, lon, hoogte)
 
         gevraagd = parse_satelliet_ids(self._opt(CONF_SATELLITES))
         await self._laad_tle(gevraagd)

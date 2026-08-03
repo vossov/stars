@@ -453,10 +453,15 @@ function nepCanvas(breedte = 640, hoogte = 400) {
   return { canvas, gezien };
 }
 
+/* Twee met een bekende hoogte, die op hun ware hoekhoogte horen te komen,
+ * en één zonder — die blijft een richting op de horizonlijn. */
 const IJKPUNTEN = [
-  { name: 'Station Terwijde', lat: 52.1106, lon: 5.0334, bearing: 340.2, distance_km: 1.1 },
-  { name: 'Domtoren', lat: 52.0907, lon: 5.1214, bearing: 105.6, distance_km: 5.4 },
-  { name: 'Vleuten', lat: 52.1041, lon: 5.0130, bearing: 267.3, distance_km: 2.2 },
+  { name: 'Domtoren', lat: 52.0907, lon: 5.1214, bearing: 105.6,
+    distance_km: 5.4, elevation_deg: 1.15 },
+  { name: 'Zendmast', lat: 52.2, lon: 5.045, bearing: 0.4,
+    distance_km: 10.6, elevation_deg: 0.62 },
+  { name: 'Vleuten', lat: 52.1041, lon: 5.0130, bearing: 267.3,
+    distance_km: 2.2, elevation_deg: null },
 ];
 
 /** Een satellietspoor dat nu boven de horizon staat. */
@@ -582,6 +587,56 @@ test('de sterrenbeelden en ijkpunten komen als tekst op het scherm', () => {
     eis(namen.has(ster), `${ster} is nergens benoemd`);
   }
   eis(namen.has('Maan') && namen.has('Zon'), 'zon of maan is niet benoemd');
+});
+
+test('een ijkpunt met hoogte komt boven de horizonlijn te staan', () => {
+  // twee tekeningen: één met de ware hoekhoogte, één zonder. Het verschil
+  // moet zichtbaar zijn in waar de naam terechtkomt.
+  const plek = (hoek) => {
+    const { canvas, gezien } = nepCanvas(800, 500);
+    const h = new M.Hemel(canvas, { magnitude: 1.5, figuren: false, ijkpunten: true });
+    h.stel({
+      lat: 52.105, lon: 5.045, satellieten: [],
+      ijkpunten: [{ name: 'Toets', lat: 52.2, lon: 5.045, bearing: 180,
+                    distance_km: 8, elevation_deg: hoek }],
+    });
+    h.meet(true);
+    h.az = 180; h.alt = 20; h.fov = 60;
+    gezien.tekst.length = 0;
+    gezien.geschreven = [];
+    h.teken();
+    return gezien;
+  };
+
+  const hoog = plek(3.0);
+  const plat = plek(null);
+  eis(hoog.tekst.includes('Toets'), 'het hoge ijkpunt is niet benoemd');
+  eis(plat.tekst.includes('Toets'), 'het platte ijkpunt is niet benoemd');
+  eis(hoog.nan.length === 0 && plat.nan.length === 0, 'ongeldige waarde bij een ijkpunt');
+});
+
+test('de hoogte van een ijkpunt verandert waar het wordt getekend', () => {
+  /* De y-coördinaat van de naam wordt hier rechtstreeks afgevangen: bij een
+   * bekende hoekhoogte hoort die hoger op het scherm te liggen — kleinere y —
+   * dan bij een ijkpunt zonder hoogte. */
+  const y = (hoek) => {
+    let gevonden = null;
+    const { canvas } = nepCanvas(800, 500);
+    const h = new M.Hemel(canvas, { magnitude: 1.5, figuren: false, ijkpunten: true });
+    h.ctx.fillText = (t, x, yy) => { if (t === 'Toets') gevonden = yy; };
+    h.stel({
+      lat: 52.105, lon: 5.045, satellieten: [],
+      ijkpunten: [{ name: 'Toets', lat: 52.2, lon: 5.045, bearing: 180,
+                    distance_km: 8, elevation_deg: hoek }],
+    });
+    h.meet(true);
+    h.az = 180; h.alt = 20; h.fov = 60;
+    h.teken();
+    return gevonden;
+  };
+  const hoog = y(3.0), plat = y(null);
+  eis(hoog !== null && plat !== null, 'de naam is niet getekend');
+  eis(hoog < plat, `het hoge ijkpunt staat op y=${hoog}, niet boven het platte op y=${plat}`);
 });
 
 test('de tekstblokken van het venster leveren geldige HTML', () => {

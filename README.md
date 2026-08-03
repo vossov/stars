@@ -21,9 +21,10 @@ jouw huis, waar dat ook staat.
 - **Alle zeven planeten** met hoogte, kompasrichting en helderheid
 - **Satellieten** met hun huidige plaats aan de hemel en de eerstvolgende
   zichtbare passages — met begin, hoogste punt, richting en duur
-- **De horizon met namen**: stations, torens, vuurtorens, molens,
-  bergtoppen, kastelen en plaatsen op hun ware peiling, zodat je weet
-  waar je kijkt
+- **De horizon met namen**: torens, masten, schoorstenen, vuurtorens,
+  molens, kerken, kastelen en bergtoppen — gekozen op of je ze van je
+  stoep af ziet staan, en getekend op de hoogte waaronder je ze
+  werkelijk ziet
 - **Een tijdschuif** waarmee je twaalf uur vooruit of achteruit kunt
   kijken
 
@@ -67,7 +68,7 @@ Achter **Configureren** bij de integratie stel je in:
 | Instelling | Standaard |
 |---|---|
 | IJkpunten zoeken binnen (km) | 25 |
-| Maximaal aantal ijkpunten | 24 |
+| Maximaal aantal ijkpunten | 10 |
 | Eigen ijkpunten | leeg |
 | Satellieten (NORAD-nummers) | 25544, 48274, 20580 |
 | Passage tonen vanaf (graden hoogte) | 15 |
@@ -75,6 +76,27 @@ Achter **Configureren** bij de integratie stel je in:
 | Verversen elke (minuten) | 10 |
 
 Wijzigingen gaan meteen in; de integratie herlaadt zichzelf.
+
+### Welke ijkpunten je krijgt
+
+Niet de dichtstbijzijnde, maar die je ook echt ziet staan. Een station op
+een kilometer gaat schuil achter de huizen — en de richting ervan weet je
+toch wel. Een mast op vijftien kilometer steekt boven alles uit en is
+juist wél bruikbaar.
+
+De integratie rekent daarom per punt uit hoe hoog het boven de horizon
+uitsteekt, uit de hoogte in OpenStreetMap en de afstand, mét de kromming
+van de aarde erin verwerkt. Wat daarmee onder de horizon uitkomt wordt
+weggelaten. De rest wordt gerangschikt op hoe ver het boven de horizon
+uitsteekt, verdeeld over acht windstreken zodat niet alles uit één
+richting komt.
+
+Kent OpenStreetMap de hoogte niet, dan blijft het punt staan als
+*richting*: op de horizonlijn, lichter getekend. Niet weten is immers iets
+anders dan weten dat je het niet ziet. Dorpsnamen, treinhaltes,
+uitzichtpunten en monumenten vallen helemaal af — dat zijn richtingen
+zonder iets om naar te kijken. Stations en plaatsnamen staan onderaan de
+lijst en verschijnen alleen als er in die windstreek niets beters is.
 
 **Eigen ijkpunten** zet je er één per regel bij, als
 `naam; breedtegraad; lengtegraad`:
@@ -216,6 +238,12 @@ telescoop op te richten.
   ruim voldoende om een passage te vinden. Of de satelliet in het
   zonlicht staat wordt met een cilindrische schaduw bepaald: vlak bij de
   schaduwrand kan dat er een halve minuut naast zitten.
+- **De hoogte van een ijkpunt** boven de horizon volgt uit de hoogte in
+  OpenStreetMap en de afstand, met de gebruikelijke correctie voor
+  kromming en refractie (factor 1,13). Twee aannames zitten erin: de grond
+  onder een toren ligt op dezelfde hoogte als bij jou, en er staat niets
+  tussen. In vlak land klopt dat aardig, in de bergen niet. Bergtoppen
+  gebruiken hun hoogte boven zeeniveau en hebben dat probleem niet.
 - **Op- en ondergangstijden** worden gezocht door de hoogte af te tasten
   en dan te bisecteren, en zijn op een halve minuut nauwkeurig. Op
   poolhoogte is er soms geen op- of ondergang; dan staat er een streepje

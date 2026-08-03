@@ -135,6 +135,26 @@ naar de zon in beeldcoördinaten (`eenGraadRichting`). Laat je die draaiing
 weg, dan staat de sikkel scheef en klopt het beeld niet met wat je buiten
 ziet.
 
+**IJkpunten worden gekozen op zichtbaarheid, niet op categorie.** De
+eerste opzet rangschikte op soort (station wint van dorp) en verdeelde
+over 24 sectoren. Dat leverde een rommelige horizon vol dingen waarvan je
+de richting toch al wist, en het beloonde nabijheid terwijl juist afstand
+plus hoogte bepaalt of iets op je skyline staat. Nu telt `hoekhoogte()`:
+hoogte gedeeld door afstand, mét de daling door kromming en refractie
+(`KROMMING`). Wat daarmee onder `MIN_HOEKHOOGTE` uitkomt valt af. Zonder
+hoogtegegeven blijft een punt staan als *richting* — `elevation_deg` is
+dan `None` en de kaart tekent het lichter op de horizonlijn. Verwar die
+twee gevallen niet: niets weten is iets anders dan weten dat het niet
+zichtbaar is.
+
+`kies_ijkpunten` sorteert binnen elke ronde op zichtbaarheid vóórdat het
+afkapt. Doe je dat niet — de eerste opzet liep de sectoren op peiling af —
+dan pakt een laag maximum simpelweg de eerste windstreken van het kompas
+in plaats van de beste punten.
+
+Verandert de manier van kiezen, hoog dan `OPZET_IJKPUNTEN` op. Bewaarde
+punten uit een oudere opzet missen anders velden en worden half getoond.
+
 **De catalogus staat op helderheid gesorteerd** en `_sterren` gebruikt
 `break` zodra de magnitude de grens passeert. Verander die volgorde niet
 zonder de tekenlus aan te passen.

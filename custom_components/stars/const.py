@@ -28,7 +28,9 @@ CONF_SCAN_MINUTES = "scan_minutes"
 
 # Standaardwaarden
 DEFAULT_RADIUS_KM = 25
-DEFAULT_LANDMARK_MAX = 24
+# Tien is genoeg om je te oriënteren. Meer werd een rommelige horizon vol
+# namen waarvan je de richting toch al wist.
+DEFAULT_LANDMARK_MAX = 10
 DEFAULT_EXTRA_LANDMARKS = ""
 # ISS, Tiangong en Hubble: de drie die je met het blote oog goed ziet en
 # die overal ter wereld langskomen.
@@ -69,3 +71,8 @@ OPSLAG_TLE = f"{DOMAIN}_tle"
 # Hoe lang de opgeslagen gegevens meegaan.
 IJKPUNTEN_DAGEN = 30
 TLE_UREN = 8
+
+# Ophogen zodra de manier van kiezen verandert: bewaarde ijkpunten uit een
+# oudere opzet missen dan velden, en worden opnieuw opgehaald in plaats van
+# half getoond.
+OPZET_IJKPUNTEN = 2
