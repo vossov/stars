@@ -1,0 +1,37 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Stars",
+        "description": "Nothing to configure to get started: the location comes from Home Assistant itself. Confirm to add the sensor; the settings are behind Configure afterwards."
+      }
+    },
+    "abort": {
+      "already_configured": "This integration has already been added."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "data": {
+          "landmark_radius_km": "Search radius for landmarks (km)",
+          "landmark_max": "Maximum number of landmarks",
+          "extra_landmarks": "Your own landmarks",
+          "satellites": "Satellites (NORAD numbers)",
+          "pass_min_altitude": "Show passes from (degrees altitude)",
+          "pass_days": "Look ahead for passes (days)",
+          "scan_minutes": "Refresh every (minutes)"
+        },
+        "data_description": {
+          "landmark_radius_km": "How far around your home OpenStreetMap is searched for stations, towers, peaks and places.",
+          "landmark_max": "They are spread around the compass, so the horizon does not fill up in one direction. Zero leaves them out.",
+          "extra_landmarks": "One per line, as 'name; latitude; longitude'. For example: Chimney; 52.1106; 5.0334",
+          "satellites": "Comma separated. 25544 is the ISS, 48274 Tiangong and 20580 Hubble.",
+          "pass_min_altitude": "Passes that stay lower disappear behind roofs and trees.",
+          "scan_minutes": "Sets how often the satellite positions are updated. Landmarks are refetched at most monthly, and orbital data every eight hours."
+        }
+      }
+    }
+  }
+}

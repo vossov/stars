@@ -1,0 +1,12 @@
+{
+  "domain": "stars",
+  "name": "Stars",
+  "codeowners": ["@vossov"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http"],
+  "documentation": "https://github.com/vossov/stars",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/vossov/stars/issues",
+  "requirements": ["sgp4==2.27"],
+  "version": "0.1.0"
+}

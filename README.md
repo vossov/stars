@@ -1,1 +1,275 @@
-# stars
+# Stars
+
+Home Assistant-integratie die de sterrenhemel boven je huis op je dashboard
+zet — met planeten, de maan in haar werkelijke schijngestalte, satellieten
+die echt langskomen, en de horizon met de namen van wat er staat.
+
+Werkt overal. De locatie komt uit Home Assistant zelf, de sterren worden
+ter plekke berekend, en de ijkpunten op de horizon worden bij
+OpenStreetMap opgezocht: stations, torens, bergtoppen en plaatsen rond
+jouw huis, waar dat ook staat.
+
+## Wat het laat zien
+
+- **De hemel zoals hij nu is** — ruim tweeduizend sterren tot magnitude
+  5,2 met hun echte kleur, de 88 sterrenbeelden met lijnfiguren, en een
+  lucht die meekleurt met de stand van de zon
+- **Zon en maan** met op- en ondergang en alle drie de schemeringen
+  (burgerlijk, nautisch, astronomisch); de maan wordt getekend met de
+  juiste fase én de juiste kanteling, zodat de sikkel dezelfde kant op
+  wijst als buiten
+- **Alle zeven planeten** met hoogte, kompasrichting en helderheid
+- **Satellieten** met hun huidige plaats aan de hemel en de eerstvolgende
+  zichtbare passages — met begin, hoogste punt, richting en duur
+- **De horizon met namen**: stations, torens, vuurtorens, molens,
+  bergtoppen, kastelen en plaatsen op hun ware peiling, zodat je weet
+  waar je kijkt
+- **Een tijdschuif** waarmee je twaalf uur vooruit of achteruit kunt
+  kijken
+
+Is er iets niet, dan blijft het weg. Geen Overpass betekent een horizon
+zonder namen; geen baangegevens betekent geen satellieten. Er wordt niets
+geraden.
+
+## Installatie via HACS
+
+1. HACS → rechtsboven de drie puntjes → **Aangepaste repositories**
+2. Plak de URL van deze repo, categorie **Integration**, en klik toevoegen
+3. Zoek op *Stars*, installeer, en herstart Home Assistant
+
+De Python-afhankelijkheid (`sgp4`, voor de satellietbanen) installeert
+Home Assistant automatisch.
+
+## Handmatige installatie
+
+Kopieer `custom_components/stars/` naar de map `custom_components/` van je
+Home Assistant en herstart.
+
+## Configuratie
+
+Ga naar **Instellingen → Apparaten & Services → Integratie toevoegen**,
+zoek op *Stars* en bevestig. Er valt niets in te vullen: de integratie
+leest je locatie uit Home Assistant.
+
+> Staat je locatie nog niet ingesteld, doe dat dan eerst onder
+> **Instellingen → Systeem → Algemeen**. Zonder plaats valt er niets te
+> berekenen, en dat zegt de kaart dan ook.
+
+De sensor heet daarna `sensor.stars`. Zijn toestand is `Dag`,
+`Burgerlijke schemering`, `Nautische schemering`,
+`Astronomische schemering` of `Nacht` — handig om een automatisering aan
+op te hangen.
+
+### Instellingen
+
+Achter **Configureren** bij de integratie stel je in:
+
+| Instelling | Standaard |
+|---|---|
+| IJkpunten zoeken binnen (km) | 25 |
+| Maximaal aantal ijkpunten | 24 |
+| Eigen ijkpunten | leeg |
+| Satellieten (NORAD-nummers) | 25544, 48274, 20580 |
+| Passage tonen vanaf (graden hoogte) | 15 |
+| Passages vooruit kijken (dagen) | 3 |
+| Verversen elke (minuten) | 10 |
+
+Wijzigingen gaan meteen in; de integratie herlaadt zichzelf.
+
+**Eigen ijkpunten** zet je er één per regel bij, als
+`naam; breedtegraad; lengtegraad`:
+
+```
+Schoorsteen van de fabriek; 52.1106; 5.0334
+Kerktoren; 52.0907; 5.1214
+```
+
+Handig voor wat OpenStreetMap niet kent, of voor het punt aan de horizon
+waar jij je op oriënteert.
+
+**Satellieten** geef je op met hun NORAD-nummer. 25544 is het ISS, 48274
+Tiangong en 20580 Hubble. Andere nummers vind je op
+[celestrak.org](https://celestrak.org/satcat/search.php).
+
+## Dashboard
+
+De kaart zit in de integratie: je hoeft geen resources te registreren en
+geen extra frontend-kaarten te installeren.
+
+**Voeg hem toe zoals elke andere kaart.** Bewerk je dashboard, kies
+*Kaart toevoegen* en zoek op *Stars*. De kaart heeft een eigen
+instelscherm; YAML komt er niet aan te pas.
+
+Liever toch typen? Dit volstaat:
+
+```yaml
+type: custom:stars-card
+```
+
+| Optie | Standaard | Betekenis |
+|---|---|---|
+| `entity` | `sensor.stars` | welke sensor de kaart uitleest |
+| `view` | `sky` | `sky` toont een kleine hemel, `line` een compacte regel |
+| `height` | `200` | hoogte van de tegel in pixels, alleen bij `sky` |
+| `magnitude` | `4.8` | de zwakste ster die wordt getekend |
+| `constellations` | `true` | de lijnfiguren van de sterrenbeelden |
+| `landmarks` | `true` | de ijkpunten op de horizon |
+| `details` | `true` | een tik opent het detailvenster |
+
+### Voorbeelden
+
+Alles wat je kunt instellen, met de standaardwaarden erbij:
+
+```yaml
+type: custom:stars-card
+entity: sensor.stars   # welke sensor
+view: sky              # of: line
+height: 200            # hoogte van de tegel
+magnitude: 4.8         # zwakste ster
+constellations: true   # sterrenbeelden tekenen
+landmarks: true        # ijkpunten op de horizon
+details: true          # tik opent het detailvenster
+```
+
+**Een grotere hemel**, bijvoorbeeld op een tablet aan de muur:
+
+```yaml
+type: custom:stars-card
+height: 380
+magnitude: 5.0
+```
+
+**Een regel die er altijd staat.** Deze weergave is compact: hoe donker
+het is, de maanfase, welke planeten er staan, en wanneer de eerstvolgende
+satelliet langskomt:
+
+```yaml
+type: custom:stars-card
+view: line
+```
+
+**De twee samen**, wat waarschijnlijk het prettigst werkt:
+
+```yaml
+type: vertical-stack
+cards:
+  - type: custom:stars-card
+    view: sky
+    height: 220
+  - type: custom:stars-card
+    view: line
+```
+
+**Alleen de tegel, zonder venster** — handig op een tablet waar je niet
+wilt dat er iets opengaat bij een aanraking:
+
+```yaml
+type: custom:stars-card
+details: false
+```
+
+### Het venster
+
+Een tik op de tegel opent de hemel op ware grootte. Daar kun je:
+
+- **slepen** om rond te kijken, **knijpen** of **scrollen** om in te zoomen;
+  zoom je in, dan komen er zwakkere sterren bij, net als wanneer je ogen
+  aan het donker wennen
+- **op iets tikken** om te zien wat het is
+- met de **tijdschuif** twaalf uur vooruit of achteruit kijken — zo zie je
+  waar de ISS straks staat, of hoe de hemel er vannacht bij ligt
+- de knoppen **beelden** en **horizon** aan- en uitzetten
+- in de lijsten eronder op een planeet, satelliet of ijkpunt tikken; de
+  hemel draait er dan naartoe
+
+## Waar de gegevens vandaan komen
+
+| Wat | Bron | Hoe vaak |
+|---|---|---|
+| Sterren, sterrenbeelden | [HYG v41](https://github.com/astronexus/HYG-Database) en [Stellarium](https://github.com/Stellarium/stellarium) | ingebakken in de kaart |
+| Zon, maan, planeten | ter plekke berekend | doorlopend |
+| IJkpunten | [OpenStreetMap](https://www.openstreetmap.org) via Overpass | hooguit maandelijks |
+| Satellietbanen | [Celestrak](https://celestrak.org) | elke acht uur |
+
+De ijkpunten en de baangegevens worden in `.storage` bewaard en overleven
+een herstart. Overpass wordt pas opnieuw bevraagd als je verhuist, de
+zoekstraal wijzigt, of er een maand voorbij is — één vraag per maand per
+installatie, en niet één per browser.
+
+## Hoe nauwkeurig is het?
+
+Goed genoeg om buiten te herkennen wat je ziet, niet goed genoeg om een
+telescoop op te richten.
+
+- **Sterposities** komen uit de catalogus (J2000) en worden zonder
+  precessie getekend. Dat scheelt op dit moment ongeveer een derde graad —
+  minder dan de maan breed is.
+- **Zon en maan** zitten er enkele boogminuten naast.
+- **Planeetposities** gebruiken de benaderde baanelementen van JPL,
+  bruikbaar van 1800 tot 2050, met een fout van hooguit enkele
+  boogminuten.
+- **Planeethelderheid** is een schatting volgens de wet van Lambert. Mars,
+  Jupiter, Uranus en Neptunus komen binnen een tiende magnitude uit;
+  Venus wordt op haar helderst ongeveer 0,7 magnitude te helder geschat,
+  omdat een smalle sikkel zich niet aan die wet houdt.
+- **Satellietposities** komen uit sgp4 met verse baangegevens en zijn
+  ruim voldoende om een passage te vinden. Of de satelliet in het
+  zonlicht staat wordt met een cilindrische schaduw bepaald: vlak bij de
+  schaduwrand kan dat er een halve minuut naast zitten.
+- **Op- en ondergangstijden** worden gezocht door de hoogte af te tasten
+  en dan te bisecteren, en zijn op een halve minuut nauwkeurig. Op
+  poolhoogte is er soms geen op- of ondergang; dan staat er een streepje
+  in plaats van een verzonnen tijd.
+
+## De kaart verschijnt niet
+
+De integratie meldt de kaart aan zodra hij geladen wordt. Loopt dat mis,
+dan werkt de sensor gewoon door en zie je alleen de kaart niet. Loop dit
+na:
+
+1. **Staat de integratie er?** Instellingen → Apparaten & Services. De
+   sensor `sensor.stars` hoort te bestaan.
+2. **Kun je het bestand ophalen?** Open
+   `http://<jouw-ha>:8123/stars/stars-card.js` in je browser. Zie je
+   JavaScript, dan is de aanmelding gelukt en zit het probleem in de
+   browser (stap 4). Krijg je een 404, ga dan naar stap 3.
+3. **Wat zegt het logboek?** Zoek op `stars`. Bij succes staat er
+   `Lovelace-kaart aangemeld op /stars/...`. Staat er in plaats daarvan
+   `Kaartbestand niet gevonden`, dan mist `www/` in je installatie.
+4. **Leeg de browsercache.** Een harde herlaad (Ctrl+Shift+R, op mobiel de
+   app-cache legen) haalt de kaart alsnog op. Dit is verreweg de meest
+   voorkomende oorzaak vlak na een installatie.
+
+## De sterrencatalogus opnieuw bouwen
+
+De catalogus staat ingebakken in `stars-card.js`, tussen twee markeringen.
+Opnieuw bouwen doe je zo:
+
+```bash
+python3 tools/bouw_catalogus.py
+```
+
+Het script haalt HYG en de Stellarium-skycultuur op, en vervangt het blok
+in de kaart. Met `--hyg` en `--stellarium` wijs je eerder gedownloade
+bestanden aan.
+
+## Licentie
+
+MIT — zie [LICENSE](LICENSE). Gebruik, aanpassen en doorgeven mag, ook
+commercieel; de licentietekst moet meeliften en er is geen garantie.
+
+De sterdata komt uit de HYG-database (CC BY-SA 4.0) en de
+Stellarium-skycultuur (CC BY-SA 4.0); de ijkpunten uit OpenStreetMap
+(ODbL).
+
+## Ontwikkelen
+
+```bash
+pip install pytest voluptuous sgp4
+pytest tests/                      # pure functies, geen netwerk nodig
+node tests/browser/hemel_test.mjs  # de rekenkant van de kaart
+node --check custom_components/stars/www/stars-card.js
+```
+
+Zie [CLAUDE.md](CLAUDE.md) voor de architectuur en de valkuilen die je
+moet kennen voordat je iets wijzigt.
