@@ -27,6 +27,20 @@ werken; de locatie komt uit Home Assistant zelf.
 - **Benoem onzekerheid expliciet.** De README heeft een kop "Hoe
   nauwkeurig is het?"; wat je verandert aan de rekenkant hoort daar terug
   te komen.
+- **Elke wijziging aan de integratie hoogt het versienummer op**, in
+  dezelfde commit, in `manifest.json` én `const.py` — die twee blijven
+  gelijk. Zonder ophoging meldt Home Assistant nog de oude versie en blijft
+  de browser door `?v={VERSION}` de oude kaart tonen. Patch bij een
+  reparatie, minor bij iets nieuws. Alleen aan README, CLAUDE.md of tests
+  gezeten? Dan hoeft het niet.
+- **Het nieuwe versienummer staat vooraan in het commitbericht**, als
+  `v0.1.1 — korte omschrijving`. Alleen op commits die het nummer echt
+  ophogen; geen prefix betekent dus dat de versie niet is aangeraakt, en dat
+  maakt een vergeten ophoging meteen zichtbaar. Merge-commits van GitHub
+  krijgen niets — de branchcommit eronder draagt het nummer. Reden: Home
+  Assistant meldt een nummer en jij wilt van dat nummer naar de commit. Deze
+  repo heeft geen release-workflow en geen tags, dus `git log --oneline` is
+  de enige plek waar dat verband staat.
 - Degradeer netjes: een mislukte fetch logt op debug- of waarschuwingsniveau
   en geeft een lege lijst terug, nooit een exception naar boven.
 
