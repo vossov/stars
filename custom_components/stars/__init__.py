@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
@@ -17,14 +18,35 @@ from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN, KAART_BESTAND, KAART_URL, VERSION  # noqa: F401
 
+if TYPE_CHECKING:  # alleen voor de typecontrole; de tests stubben HA niet zo diep
+    from homeassistant.helpers.typing import ConfigType
+
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 _KAART_GEREGISTREERD = f"{DOMAIN}_kaart_geregistreerd"
 
 
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Meld de kaart aan zodra de component geladen is.
+
+    Home Assistant zet de verwijzing naar de kaart in de HTML van elke
+    frontend-pagina, en dat gebeurt op het moment dat de pagina wordt
+    opgevraagd. Een pagina die geladen wordt vóórdat wij die verwijzing
+    hebben toegevoegd, krijgt hem dus niet — en toont "Configuratiefout"
+    tot je de pagina helemaal opnieuw laadt. Vandaar hier, bij het laden
+    van de component, en niet pas als de config entry klaar is: dat
+    scheelt het hele opstarten van de sensor, inclusief het eerste
+    ophalen over het net.
+    """
+    await _registreer_kaart(hass)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Zet de integratie op na toevoegen of na een herstart."""
+    # vangnet: is het aanmelden hierboven mislukt, dan gebeurt het alsnog;
+    # gelukt is het overslaan, want `_registreer_kaart` doet het maar één keer
     await _registreer_kaart(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
@@ -61,8 +83,13 @@ async def _registreer_kaart(hass: HomeAssistant) -> None:
         return
 
     try:
+        # `cache_headers=True`: de browser mag de kaart bewaren. Dat mag,
+        # want de `?v=` hieronder verandert bij elke update en is dus een
+        # ander adres. Zonder die kopstukken haalt élke frontend-pagina de
+        # honderd kilobyte opnieuw op — en een kaart die er nog niet is op
+        # het moment dat het dashboard tekent, geeft "Configuratiefout".
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(KAART_URL, str(pad), False)]
+            [StaticPathConfig(KAART_URL, str(pad), True)]
         )
         # de versie erachter dwingt de browser na een update te herladen
         add_extra_js_url(hass, f"{KAART_URL}?v={VERSION}")

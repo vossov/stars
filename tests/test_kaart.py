@@ -63,6 +63,21 @@ def test_de_kaart_meldt_zich_aan_bij_lovelace(kaart_bron):
     assert "type: 'stars-card'" in kaart_bron
 
 
+def test_de_kaart_meldt_zich_maar_een_keer_aan(kaart_bron):
+    """Een tweede `define` met dezelfde naam gooit een fout.
+
+    Daar stopt de hele module: de editor eronder wordt dan niet meer
+    aangemeld en de kaart komt niet in de kaartkiezer. Dat gebeurt als het
+    bestand twee keer geladen wordt — de integratie meldt het aan, en
+    iemand heeft het daarnaast ooit zelf als Lovelace-bron toegevoegd.
+    """
+    for naam in ("stars-card", "stars-card-editor"):
+        assert f"customElements.get('{naam}')" in kaart_bron, \
+            f"{naam} wordt aangemeld zonder te kijken of hij er al is"
+    assert "customCards.some(" in kaart_bron, \
+        "de kaart komt dubbel in de kaartkiezer te staan"
+
+
 # ── de ingebedde catalogus ──────────────────────────────────────────
 
 def test_de_catalogus_zit_er_nog_in(kaart_bron):

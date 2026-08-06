@@ -1534,7 +1534,12 @@ class StarsCard extends HTMLElement {
   }
 }
 
-customElements.define('stars-card', StarsCard);
+/* Aanmelden mag maar één keer. Staat het bestand er twee keer — de
+ * integratie meldt het aan én iemand heeft het ooit zelf als resource
+ * toegevoegd — dan gooit een tweede `define` een fout, en daar stopt de
+ * hele module: de editor eronder wordt dan niet meer aangemeld en de
+ * kaart komt niet in de kaartkiezer te staan. */
+if (!customElements.get('stars-card')) customElements.define('stars-card', StarsCard);
 
 /* ── visuele editor ──────────────────────────────────────────────── */
 
@@ -1697,15 +1702,19 @@ class StarsCardEditor extends HTMLElement {
   }
 }
 
-customElements.define('stars-card-editor', StarsCardEditor);
+if (!customElements.get('stars-card-editor')) {
+  customElements.define('stars-card-editor', StarsCardEditor);
+}
 
 window.customCards = window.customCards || [];
-window.customCards.push({
-  type: 'stars-card',
-  name: 'Stars',
-  description: 'De sterrenhemel boven je huis, met planeten, satellieten en de horizon.',
-  preview: false,
-  documentationURL: 'https://github.com/vossov/stars',
-});
+if (!window.customCards.some((k) => k.type === 'stars-card')) {
+  window.customCards.push({
+    type: 'stars-card',
+    name: 'Stars',
+    description: 'De sterrenhemel boven je huis, met planeten, satellieten en de horizon.',
+    preview: false,
+    documentationURL: 'https://github.com/vossov/stars',
+  });
+}
 
 console.info('%c STARS-CARD ', 'background:#2a5f9e;color:#fff;border-radius:3px');
