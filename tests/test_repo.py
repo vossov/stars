@@ -52,6 +52,26 @@ def test_de_kaart_kan_worden_geserveerd():
         assert nodig in m.get("dependencies", []), f"dependencies mist {nodig}"
 
 
+def test_de_kaart_wordt_vroeg_en_met_cache_aangemeld():
+    """De twee dingen die "Configuratiefout" op de kaart voorkomen.
+
+    Home Assistant zet de verwijzing naar de kaart in de HTML van een
+    pagina op het moment dat die wordt opgevraagd. Gebeurt het aanmelden
+    pas als de config entry klaar is, dan mist een pagina die tijdens het
+    opstarten geladen wordt die verwijzing — en toont het dashboard
+    "Custom element doesn't exist". Vandaar `async_setup`, en vandaar de
+    cachekopstukken: zonder die haalt elke frontend-pagina het bestand
+    opnieuw op, wat het gat tussen tekenen en aanmelden vergroot.
+    """
+    bron = (COMPONENT / "__init__.py").read_text(encoding="utf-8")
+    assert "async def async_setup(" in bron, \
+        "de kaart wordt pas bij de config entry aangemeld, en dat is te laat"
+    assert "StaticPathConfig(KAART_URL, str(pad), True)" in bron, \
+        "het statische pad wordt zonder cachekopstukken geserveerd"
+    assert 'f"{KAART_URL}?v={VERSION}"' in bron, \
+        "zonder ?v= houdt de browser na een update de oude kaart"
+
+
 def test_sgp4_staat_vastgepind():
     """Zonder sgp4 zijn er geen satellieten, en zonder versie geen zekerheid."""
     eisen = _laad(MANIFEST).get("requirements", [])

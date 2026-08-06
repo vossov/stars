@@ -173,6 +173,27 @@ vanaf Chrome 66, toen alleen grid het kende.
 `tests/browser/hemel_test.mjs` bewaakt dit met de lijst `TE_NIEUW`, op de
 bron zónder commentaar — het commentaar noemt deze constructies zelf.
 
+**De verwijzing naar de kaart wordt per pagina in de HTML gezet.**
+`add_extra_js_url` vult een verzameling die de frontend uitleest op het
+moment dat iemand een pagina opvraagt. Wie de pagina laadt vóórdat wij
+die verwijzing hebben toegevoegd, krijgt hem niet — en houdt dat de hele
+sessie, want binnen het dashboard heen en weer klikken laadt de pagina
+niet opnieuw. Dat is de rode balk **Configuratiefout** met *Custom
+element doesn't exist: stars-card*. Daarom meldt `async_setup` de kaart
+aan zodra de component laadt, en niet pas `async_setup_entry`; die laatste
+doet het nog eens als vangnet. Om dezelfde reden wordt het bestand mét
+cachekopstukken geserveerd (`StaticPathConfig(..., True)`): de `?v=`
+achter de URL doet het verversen na een update, dus de browser mag het
+bewaren in plaats van honderd kilobyte op te halen bij élke
+frontend-pagina.
+
+**Twee keer `customElements.define` met dezelfde naam is een fout**, en
+daar stopt de module — alles eronder wordt niet meer uitgevoerd. Dat
+gebeurt zodra het bestand twee keer geladen wordt, bijvoorbeeld als
+iemand het naast de integratie ook nog als Lovelace-bron heeft
+toegevoegd. Beide `define`s en de duw in `window.customCards` staan
+daarom achter een controle vooraf.
+
 **Een target-vlag van een bundler vangt dit níét af.** `esbuild
 --target=chrome61` is een transpileer-instructie: het verlaagt `?.` naar
 een `void 0`-check en sluit af met exitcode 0. Als controle is het dus

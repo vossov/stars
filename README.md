@@ -268,6 +268,25 @@ na:
    app-cache legen) haalt de kaart alsnog op. Dit is verreweg de meest
    voorkomende oorzaak vlak na een installatie.
 
+## "Configuratiefout" op de plek van de kaart
+
+Staat er een balk **Configuratiefout** met daaronder *Custom element
+doesn't exist: stars-card*, dan is de kaart als zodanig in orde: de
+browser kende hem alleen nog niet toen het dashboard getekend werd.
+
+Home Assistant zet de verwijzing naar `stars-card.js` in de HTML van de
+pagina op het moment dat je die pagina opvraagt. Laad je een pagina
+terwijl de integratie nog aan het opstarten is, dan zit die verwijzing er
+niet in, en blijft hij er die hele sessie uit — ook als je binnen het
+dashboard heen en weer klikt. **Eén keer helemaal opnieuw laden** (niet
+alleen terug naar het dashboard) haalt hem alsnog op.
+
+Blijft het terugkomen, kijk dan of het bestand er twee keer in zit: onder
+Instellingen → Dashboards → ⋮ → Bronnen hoort géén regel naar
+`stars-card.js` te staan. De integratie meldt de kaart zelf aan; een
+handmatig toegevoegde bron ernaast laadt hetzelfde bestand een tweede
+keer, en dat kan een oudere kopie zijn.
+
 ## De sterrencatalogus opnieuw bouwen
 
 De catalogus staat ingebakken in `stars-card.js`, tussen twee markeringen.
