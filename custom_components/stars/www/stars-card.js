@@ -13,8 +13,18 @@
  *   details        true (standaard) opent bij een tik het volledige venster
  *   height         hoogte van de tegel in pixels (standaard 200)
  *   magnitude      grensmagnitude van de getoonde sterren (standaard 4.8)
- *   constellations sterrenbeeldfiguren tekenen (standaard true)
- *   landmarks      ijkpunten op de horizon tekenen (standaard true)
+ *
+ * Wat er getekend wordt, per soort aan of uit (alle standaard true):
+ *   stars          de sterren zelf
+ *   constellations de lijnfiguren van de sterrenbeelden
+ *   planets        de planeten
+ *   moon           de maan
+ *   sun            de zon
+ *   satellites     de satellieten uit de sensor
+ *   landmarks      de ijkpunten op de horizon
+ *
+ * In het detailvenster staat voor elk daarvan ook een knop, zodat je het
+ * ter plekke aan en uit kunt zetten zonder de kaart te herconfigureren.
  *
  * De hemel wordt hier gerekend en getekend; de sensor levert alleen wat
  * een browser slecht kan: de ijkpunten uit OpenStreetMap en de
@@ -465,6 +475,36 @@ function satelliet_op(spoor, ms) {
 
 const RESET_AZ = 180;
 
+/* De soorten die je aan en uit kunt zetten, op één plek.
+ *
+ * `sleutel` is de optie in `Hemel` en tegelijk de `data-doe` van de knop in
+ * het venster, `optie` de sleutel in de kaartconfiguratie, `knop` het
+ * opschrift. De volgorde is die van de knoppenrij: van ver naar dichtbij,
+ * met de horizon achteraan.
+ *
+ * Wie hier een soort bijzet, raakt ook `setConfig`, `VELDEN`, het
+ * terugvalformulier en de tabel in de README; `tests/test_kaart.py` faalt
+ * als er één achterblijft. */
+const ONDERDELEN = [
+  { sleutel: 'sterren', optie: 'stars', knop: 'sterren' },
+  { sleutel: 'figuren', optie: 'constellations', knop: 'beelden' },
+  { sleutel: 'planeten', optie: 'planets', knop: 'planeten' },
+  { sleutel: 'maan', optie: 'moon', knop: 'maan' },
+  { sleutel: 'zon', optie: 'sun', knop: 'zon' },
+  { sleutel: 'satellieten', optie: 'satellites', knop: 'satellieten' },
+  { sleutel: 'ijkpunten', optie: 'landmarks', knop: 'horizon' },
+];
+
+/** De aan/uit-stand van elke soort, gelezen uit een kaartconfiguratie.
+ *
+ * Alles staat aan tenzij de configuratie er uitdrukkelijk `false` van
+ * maakt: een kaart van vóór deze opties tekent dus nog hetzelfde. */
+function soortOpties(config) {
+  const uit = {};
+  for (const o of ONDERDELEN) uit[o.sleutel] = (config || {})[o.optie] !== false;
+  return uit;
+}
+
 /** Tekent de hemel op een canvas en houdt de kijkrichting bij.
  *
  * Wordt twee keer gebruikt: klein op de tegel en groot in het venster.
@@ -473,13 +513,15 @@ class Hemel {
   constructor(canvas, opties = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.opties = Object.assign({
+    // standaard alles aan; ONDERDELEN is de enige lijst van soorten, zodat
+    // een nieuwe soort hier niet vergeten kan worden
+    const standaard = {
       interactief: false,
       magnitude: 4.8,
-      figuren: true,
-      ijkpunten: true,
       etiketten: true,
-    }, opties);
+    };
+    for (const o of ONDERDELEN) standaard[o.sleutel] = true;
+    this.opties = Object.assign(standaard, opties);
     this.az = RESET_AZ;
     this.alt = 40;
     this.fov = 90;
@@ -560,12 +602,14 @@ class Hemel {
     this._achtergrond(daglicht);
     const helderheid = Math.max(0, Math.min(1, (-zonAA.alt - 2) / 12));
 
+    // De lucht kleurt hoe dan ook mee met de stand van de zon; staat de zon
+    // uit, dan verdwijnt alleen haar schijf, niet het daglicht.
     if (this.opties.figuren && helderheid > 0.05) this._figuren(jd, lat, lon, helderheid);
-    this._sterren(jd, lat, lon, helderheid);
-    this._planeten(jd, lat, lon);
-    this._maan(jd, lat, lon, zonAA);
-    this._zon(zonAA);
-    this._satellieten(nu);
+    if (this.opties.sterren) this._sterren(jd, lat, lon, helderheid);
+    if (this.opties.planeten) this._planeten(jd, lat, lon);
+    if (this.opties.maan) this._maan(jd, lat, lon, zonAA);
+    if (this.opties.zon) this._zon(zonAA);
+    if (this.opties.satellieten) this._satellieten(nu);
     this._horizon(lat, lon, daglicht);
   }
 
@@ -1154,12 +1198,22 @@ const STIJL = `
     font-size: 11px; line-height: 1.5; color: rgba(160,195,235,.8);
     text-shadow: 0 1px 3px rgba(0,0,0,.7);
   }
-  .knoppen { position: absolute; bottom: 8px; right: 8px; display: flex; }
-  .knoppen > * + * { margin-left: 6px; }
+  /* Acht knoppen passen op een telefoon niet op één regel, dus mogen ze
+     afbreken. De tussenruimte staat op de knop zelf: flexbox-gap kan pas
+     vanaf Chrome 84, en dat is te hoog voor ons. */
+  .knoppen {
+    position: absolute; bottom: 8px; right: 8px; left: 8px;
+    display: flex; flex-wrap: wrap; justify-content: flex-end;
+    /* De rij beslaat nu de hele breedte; laat het lege deel doorklikken
+       naar het canvas, anders kun je onderin niet meer slepen. */
+    pointer-events: none;
+  }
   .knoppen button {
+    pointer-events: auto;
     background: rgba(16,28,44,.78); border: 1px solid rgba(70,110,160,.5);
     color: #b6d0ec; font: inherit; font-size: 11px;
     padding: 4px 9px; border-radius: 7px; cursor: pointer;
+    margin: 4px 0 0 6px;
   }
   .knoppen button.aan { background: rgba(48,96,150,.85); color: #eaf3ff; }
 
@@ -1214,7 +1268,12 @@ class StarsCard extends HTMLElement {
       details: true,
       height: 200,
       magnitude: 4.8,
+      stars: true,
       constellations: true,
+      planets: true,
+      moon: true,
+      sun: true,
+      satellites: true,
       landmarks: true,
       ...g,
     };
@@ -1272,6 +1331,12 @@ class StarsCard extends HTMLElement {
       ${klikbaar ? this._vensterHtml() : ''}
     `;
     this._kaart = root.querySelector('ha-card');
+    // De tegel is zojuist weggegooid, en met hem het canvas waar deze
+    // Hemel op tekende. Blijft de verwijzing staan, dan denkt _tekenTegel
+    // dat de tegel er al is en zoekt hij naar elementen die er niet meer
+    // zijn. Dat gebeurt bij elke wijziging in de editor, die setConfig
+    // opnieuw aanroept op dezelfde kaart.
+    this._tegelHemel = null;
     if (klikbaar) {
       this._venster = root.querySelector('dialog');
       this._kaart.addEventListener('click', () => this._open());
@@ -1299,8 +1364,7 @@ class StarsCard extends HTMLElement {
           <div class="hud"></div>
           <div class="knoppen">
             <button data-doe="zuid">↺ zuid</button>
-            <button data-doe="figuren">beelden</button>
-            <button data-doe="ijkpunten">horizon</button>
+            ${ONDERDELEN.map((o) => `<button data-doe="${o.sleutel}">${o.knop}</button>`).join('')}
           </div>
         </div>
         <div class="schuif">
@@ -1314,21 +1378,23 @@ class StarsCard extends HTMLElement {
 
   _koppelVenster() {
     const root = this.shadowRoot;
-    this._hemel = new Hemel(root.querySelector('.hemelbak canvas'), {
+    this._hemel = new Hemel(root.querySelector('.hemelbak canvas'), Object.assign({
       interactief: true,
       magnitude: Number(this._config.magnitude) || 4.8,
-      figuren: this._config.constellations !== false,
-      ijkpunten: this._config.landmarks !== false,
       opGekozen: () => this._hud(),
-    });
+    }, soortOpties(this._config)));
 
     const knoppen = root.querySelector('.knoppen');
     knoppen.addEventListener('click', (e) => {
       const doe = e.target.dataset.doe;
       if (!doe) return;
-      if (doe === 'zuid') this._hemel.herstel();
-      if (doe === 'figuren') this._hemel.opties.figuren = !this._hemel.opties.figuren;
-      if (doe === 'ijkpunten') this._hemel.opties.ijkpunten = !this._hemel.opties.ijkpunten;
+      if (doe === 'zuid') {
+        this._hemel.herstel();
+      } else if (ONDERDELEN.some((o) => o.sleutel === doe)) {
+        this._hemel.opties[doe] = !this._hemel.opties[doe];
+        // de lijsten eronder volgen de knoppen: wat je wegzet, is weg
+        this._vulInhoud();
+      }
       this._knopstand();
       this._hemel.teken();
       this._hud();
@@ -1372,8 +1438,7 @@ class StarsCard extends HTMLElement {
       const b = root.querySelector(`.knoppen [data-doe="${naam}"]`);
       if (b) b.classList.toggle('aan', !!aan);
     };
-    zet('figuren', this._hemel.opties.figuren);
-    zet('ijkpunten', this._hemel.opties.ijkpunten);
+    for (const o of ONDERDELEN) zet(o.sleutel, this._hemel.opties[o.sleutel]);
   }
 
   _open() {
@@ -1440,6 +1505,7 @@ class StarsCard extends HTMLElement {
 
   _tekenTegel() {
     const g = this._gegevens;
+    const soort = soortOpties(this._config);
     const nu = new Date();
     const jd = juliaanseDag(nu);
     const zon = zonPositie(jd);
@@ -1460,12 +1526,20 @@ class StarsCard extends HTMLElement {
       .filter((x) => x.t > nu)
       .sort((a, b) => a.t - b.t)[0];
 
+    // De samenvatting volgt dezelfde schakelaars als de tekening: wie de
+    // satellieten uitzet, wil ook geen passage in de regel zien staan.
     const toestand = g.toestand || hemeltoestand(zonAA.alt);
-    const stukken = [`${maanfase(maan.verlicht, maan.wassend)} ${Math.round(maan.verlicht * 100)}%`];
-    if (planeten.length) stukken.push(planeten.map((x) => x.pl.naam).join(', '));
-    const rest = passage
+    const stukken = [];
+    if (soort.maan) {
+      stukken.push(`${maanfase(maan.verlicht, maan.wassend)} ${Math.round(maan.verlicht * 100)}%`);
+    }
+    if (soort.planeten && planeten.length) {
+      stukken.push(planeten.map((x) => x.pl.naam).join(', '));
+    }
+    const rest = (soort.satellieten && passage)
       ? `${passage.p.name} ${klok(passage.t)}`
-      : (maanAA.alt > 0 ? `maan ${Math.round(maanAA.alt)}°` : '');
+      : (soort.maan && maanAA.alt > 0 ? `maan ${Math.round(maanAA.alt)}°` : '');
+    const hoofd = stukken.length ? `${toestand} · ${stukken.join(' · ')}` : toestand;
 
     if (this._config.view === 'line') {
       this._kaart.innerHTML = `
@@ -1477,6 +1551,8 @@ class StarsCard extends HTMLElement {
           </div>
           <div class="aftel-wanneer">${esc(rest)}</div>
         </div>`;
+      // ook hier is de tegel overschreven; zie de opmerking in _bouw
+      this._tegelHemel = null;
       return;
     }
 
@@ -1487,20 +1563,17 @@ class StarsCard extends HTMLElement {
           <div class="bak" style="height:${hoogte}px"><canvas></canvas></div>
           <div class="regel"><span class="hoofd"></span><span class="rest"></span></div>
         </div>`;
-      this._tegelHemel = new Hemel(this._kaart.querySelector('canvas'), {
+      this._tegelHemel = new Hemel(this._kaart.querySelector('canvas'), Object.assign({
         interactief: false,
         magnitude: Number(this._config.magnitude) || 4.8,
-        figuren: this._config.constellations !== false,
-        ijkpunten: this._config.landmarks !== false,
         etiketten: false,
-      });
+      }, soortOpties(this._config)));
       this._tegelHemel.stel(g);
       this._tegelHemel.fov = 110;
     }
     const bak = this._kaart.querySelector('.bak');
     if (bak) bak.style.height = `${hoogte}px`;
-    this._kaart.querySelector('.hoofd').textContent =
-      `${toestand} · ${stukken.join(' · ')}`;
+    this._kaart.querySelector('.hoofd').textContent = hoofd;
     this._kaart.querySelector('.rest').textContent = rest;
 
     this._tegelHemel.stel(g);
@@ -1525,12 +1598,20 @@ class StarsCard extends HTMLElement {
          niets te berekenen. Zet die onder Instellingen → Systeem → Algemeen.</p>`;
       return;
     }
-    root.querySelector('.inhoud').innerHTML = [
-      blokZonMaan(nu, g.lat, g.lon),
-      blokPlaneten(nu, g.lat, g.lon),
-      blokSatellieten(nu, g.satellieten, g.passages),
-      blokIjkpunten(g.ijkpunten, g.bron),
-    ].join('');
+    // De lijsten volgen de knoppen in het venster, en vóór het venster
+    // openstaat de configuratie. Zon en maan delen één blok — daar zitten
+    // ook de schemeringen in — dus dat blijft staan zolang er één van
+    // beide aanstaat.
+    const soort = this._hemel ? this._hemel.opties : soortOpties(this._config);
+    const blokken = [];
+    if (soort.zon || soort.maan) blokken.push(blokZonMaan(nu, g.lat, g.lon));
+    if (soort.planeten) blokken.push(blokPlaneten(nu, g.lat, g.lon));
+    if (soort.satellieten) blokken.push(blokSatellieten(nu, g.satellieten, g.passages));
+    if (soort.ijkpunten) blokken.push(blokIjkpunten(g.ijkpunten, g.bron));
+    root.querySelector('.inhoud').innerHTML = blokken.length
+      ? blokken.join('')
+      : `<p class="leeg">Alles staat uit. Zet met de knoppen bij de hemel weer
+         iets aan om hier een lijst te zien.</p>`;
   }
 }
 
@@ -1577,9 +1658,39 @@ const VELDEN = [
     selector: { number: { min: 1, max: 5.2, mode: 'slider', step: 0.1 } },
   },
   {
+    name: 'stars',
+    label: 'Sterren tekenen',
+    uitleg: 'De sterren zelf, met hun eigen kleur.',
+    selector: { boolean: {} },
+  },
+  {
     name: 'constellations',
     label: 'Sterrenbeelden tekenen',
     uitleg: 'De lijnfiguren van de 88 sterrenbeelden.',
+    selector: { boolean: {} },
+  },
+  {
+    name: 'planets',
+    label: 'Planeten tekenen',
+    uitleg: 'Mercurius tot en met Neptunus, met hun geschatte helderheid.',
+    selector: { boolean: {} },
+  },
+  {
+    name: 'moon',
+    label: 'Maan tekenen',
+    uitleg: 'De maan in haar werkelijke schijngestalte en kanteling.',
+    selector: { boolean: {} },
+  },
+  {
+    name: 'sun',
+    label: 'Zon tekenen',
+    uitleg: 'Alleen de schijf; de lucht blijft meekleuren met de stand van de zon.',
+    selector: { boolean: {} },
+  },
+  {
+    name: 'satellites',
+    label: 'Satellieten tekenen',
+    uitleg: 'De satellieten waarvan de sensor een spoor levert.',
     selector: { boolean: {} },
   },
   {
@@ -1620,7 +1731,12 @@ class StarsCardEditor extends HTMLElement {
       details: true,
       height: 200,
       magnitude: 4.8,
+      stars: true,
       constellations: true,
+      planets: true,
+      moon: true,
+      sun: true,
+      satellites: true,
       landmarks: true,
       ...g,
     };
@@ -1678,8 +1794,18 @@ class StarsCardEditor extends HTMLElement {
         <input type="number" name="height" min="90" max="600" step="10" value="${Number(c.height) || 200}"></label>
       <label>Zwakste ster (magnitude)
         <input type="number" name="magnitude" min="1" max="5.2" step="0.1" value="${Number(c.magnitude) || 4.8}"></label>
+      <label class="schakel"><input type="checkbox" name="stars" ${c.stars !== false ? 'checked' : ''}>
+        Sterren tekenen</label>
       <label class="schakel"><input type="checkbox" name="constellations" ${c.constellations !== false ? 'checked' : ''}>
         Sterrenbeelden tekenen</label>
+      <label class="schakel"><input type="checkbox" name="planets" ${c.planets !== false ? 'checked' : ''}>
+        Planeten tekenen</label>
+      <label class="schakel"><input type="checkbox" name="moon" ${c.moon !== false ? 'checked' : ''}>
+        Maan tekenen</label>
+      <label class="schakel"><input type="checkbox" name="sun" ${c.sun !== false ? 'checked' : ''}>
+        Zon tekenen</label>
+      <label class="schakel"><input type="checkbox" name="satellites" ${c.satellites !== false ? 'checked' : ''}>
+        Satellieten tekenen</label>
       <label class="schakel"><input type="checkbox" name="landmarks" ${c.landmarks !== false ? 'checked' : ''}>
         IJkpunten op de horizon</label>
       <label class="schakel"><input type="checkbox" name="details" ${c.details !== false ? 'checked' : ''}>
@@ -1693,7 +1819,12 @@ class StarsCardEditor extends HTMLElement {
         view: lees('view').value,
         height: Math.max(90, parseInt(lees('height').value, 10) || 200),
         magnitude: Math.max(1, Math.min(5.2, parseFloat(lees('magnitude').value) || 4.8)),
+        stars: lees('stars').checked,
         constellations: lees('constellations').checked,
+        planets: lees('planets').checked,
+        moon: lees('moon').checked,
+        sun: lees('sun').checked,
+        satellites: lees('satellites').checked,
         landmarks: lees('landmarks').checked,
         details: lees('details').checked,
       });

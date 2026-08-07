@@ -51,6 +51,7 @@ const namen = [
   'heliocentrisch', 'hemeltijden', 'hemeltoestand', 'overgangen', 'kompas',
   'satelliet_op', 'sterkleur', 'naarVector', 'vanVector', 'eenGraadRichting',
   'Hemel', 'blokZonMaan', 'blokPlaneten', 'blokSatellieten', 'blokIjkpunten',
+  'ONDERDELEN', 'soortOpties', 'KOMPAS',
 ];
 vm.runInContext(
   bron + '\n;globalThis.__uit = {' + namen.map((n) => `${n}`).join(',') + '};',
@@ -637,6 +638,99 @@ test('de hoogte van een ijkpunt verandert waar het wordt getekend', () => {
   const hoog = y(3.0), plat = y(null);
   eis(hoog !== null && plat !== null, 'de naam is niet getekend');
   eis(hoog < plat, `het hoge ijkpunt staat op y=${hoog}, niet boven het platte op y=${plat}`);
+});
+
+/* ── de soorten aan en uit ─────────────────────────────────────────── */
+
+const PLANEETNAMEN = new Set(M.PLANETEN.map((p) => p.naam));
+const SATNAMEN = new Set(SATELLIETEN.map((s) => s.name));
+const IJKNAMEN = new Set(IJKPUNTEN.map((l) => l.name));
+const KOMPASNAMEN = new Set(M.KOMPAS);
+
+/** Welke soorten benoemen zichzelf op het scherm, met deze opties?
+ *
+ * Een etmaal rond in stappen van twee uur, telkens vier kanten op. Zon,
+ * maan, planeten en sterren komen in dat etmaal allemaal langs; de
+ * satellieten alleen bij offset 0, want hun spoor loopt maar een paar
+ * minuten. */
+function benoemdeSoorten(opties) {
+  const { canvas, gezien } = nepCanvas(900, 600);
+  const h = new M.Hemel(canvas, Object.assign({ magnitude: 4.5 }, opties));
+  h.stel({ lat: 52.105, lon: 5.045, ijkpunten: IJKPUNTEN, satellieten: SATELLIETEN });
+  h.meet(true);
+  h.fov = 80;
+  for (let u = 0; u < 24; u += 2) {
+    for (const az of [0, 90, 180, 270]) {
+      h.az = az; h.alt = 30; h.offsetMin = u * 60;
+      h.teken();
+      // en nog eens op dit moment, want alleen dan staat er een satelliet
+      h.offsetMin = 0;
+      h.teken();
+    }
+  }
+  const soorten = new Set();
+  for (const t of gezien.tekst) {
+    // de windstreken horen bij de horizonlijn, niet bij een soort
+    if (KOMPASNAMEN.has(t)) continue;
+    if (FIGUURNAMEN.has(t)) soorten.add('figuren');
+    else if (IJKNAMEN.has(t)) soorten.add('ijkpunten');
+    else if (PLANEETNAMEN.has(t)) soorten.add('planeten');
+    else if (SATNAMEN.has(t)) soorten.add('satellieten');
+    else if (t === 'Maan') soorten.add('maan');
+    else if (t === 'Zon') soorten.add('zon');
+    else soorten.add('sterren');
+  }
+  return { soorten, gezien };
+}
+
+test('met alles aan benoemt de hemel elke soort', () => {
+  const { soorten } = benoemdeSoorten({});
+  for (const o of M.ONDERDELEN) {
+    eis(soorten.has(o.sleutel), `${o.sleutel} wordt nergens benoemd`);
+  }
+});
+
+test('een soort uitzetten haalt hem van de hemel', () => {
+  for (const o of M.ONDERDELEN) {
+    const uit = {};
+    uit[o.sleutel] = false;
+    const { soorten, gezien } = benoemdeSoorten(uit);
+    eis(!soorten.has(o.sleutel), `${o.sleutel} staat uit maar wordt toch benoemd`);
+    eis(gezien.nan.length === 0, `${o.sleutel} uit: ongeldige waarde ${gezien.nan[0]}`);
+    // de rest hoort onaangeroerd te blijven
+    for (const ander of M.ONDERDELEN) {
+      if (ander !== o) {
+        eis(soorten.has(ander.sleutel),
+          `met ${o.sleutel} uit verdwijnt ook ${ander.sleutel}`);
+      }
+    }
+  }
+});
+
+test('met alles uit blijft er een lege lucht met horizon over', () => {
+  const uit = {};
+  for (const o of M.ONDERDELEN) uit[o.sleutel] = false;
+  const { soorten, gezien } = benoemdeSoorten(uit);
+  eis(soorten.size === 0, `er wordt nog iets benoemd: ${[...soorten].join(', ')}`);
+  eis(gezien.nan.length === 0, `ongeldige waarde: ${gezien.nan[0]}`);
+  // de lucht, de horizonlijn en het kompas horen er nog te zijn
+  eis(gezien.aanroepen > 100, 'er is helemaal niets meer getekend');
+});
+
+test('soortOpties leest de kaartconfiguratie en staat standaard aan', () => {
+  const alles = M.soortOpties({});
+  for (const o of M.ONDERDELEN) {
+    eis(alles[o.sleutel] === true, `${o.optie} staat niet standaard aan`);
+  }
+  for (const o of M.ONDERDELEN) {
+    const config = {};
+    config[o.optie] = false;
+    eis(M.soortOpties(config)[o.sleutel] === false,
+      `${o.optie}: false komt niet aan bij ${o.sleutel}`);
+  }
+  // alleen een uitdrukkelijke false zet iets uit; ontbreken doet dat niet
+  eis(M.soortOpties({ planets: undefined }).planeten === true,
+    'een ontbrekende waarde zet de planeten uit');
 });
 
 test('de tekstblokken van het venster leveren geldige HTML', () => {

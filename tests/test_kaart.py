@@ -149,7 +149,13 @@ def test_de_kaart_kent_de_velden_van_een_ijkpunt(kaart_bron):
 # ── de opties van de kaart ──────────────────────────────────────────
 
 KAART_OPTIES = {"entity", "view", "details", "height", "magnitude",
-                "constellations", "landmarks"}
+                "stars", "constellations", "planets", "moon", "sun",
+                "satellites", "landmarks"}
+
+# De soorten die je aan en uit kunt zetten: een deelverzameling van
+# KAART_OPTIES, in de kaart bijgehouden in ONDERDELEN.
+SOORTEN = {"stars", "constellations", "planets", "moon", "sun",
+           "satellites", "landmarks"}
 
 
 def test_setconfig_kent_elke_kaartoptie(kaart_bron):
@@ -176,6 +182,26 @@ def test_de_readme_beschrijft_elke_integratieoptie(const):
     labels = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
     for label in labels["options"]["step"]["init"]["data"].values():
         assert label in tekst, f"de instelling '{label}' staat niet in de README"
+
+
+def test_elke_soort_staat_in_onderdelen(kaart_bron):
+    """ONDERDELEN voedt de knoppen, de standaardwaarden en de tekenlus.
+
+    Staat een soort er niet in, dan krijgt hij geen knop in het venster en
+    geen standaardwaarde in `Hemel` — de optie doet dan niets.
+    """
+    blok = _blok(kaart_bron, "const ONDERDELEN = [", "[]")
+    opties = set(re.findall(r"optie: '(\w+)'", blok))
+    assert opties == SOORTEN, f"verschil met ONDERDELEN: {opties ^ SOORTEN}"
+
+    sleutels = re.findall(r"sleutel: '(\w+)'", blok)
+    assert len(sleutels) == len(SOORTEN), "een sleutel staat er dubbel in"
+
+    # de meeste worden in teken() zelf afgevangen, ijkpunten pas in _horizon
+    hemel = _blok(kaart_bron, "class Hemel {")
+    for sleutel in sleutels:
+        assert f"this.opties.{sleutel}" in hemel, \
+            f"Hemel kijkt nergens naar de optie {sleutel}"
 
 
 def test_de_terugvaleditor_kent_dezelfde_velden(kaart_bron):
