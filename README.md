@@ -134,9 +134,28 @@ type: custom:stars-card
 | `view` | `sky` | `sky` toont een kleine hemel, `line` een compacte regel |
 | `height` | `200` | hoogte van de tegel in pixels, alleen bij `sky` |
 | `magnitude` | `4.8` | de zwakste ster die wordt getekend |
-| `constellations` | `true` | de lijnfiguren van de sterrenbeelden |
-| `landmarks` | `true` | de ijkpunten op de horizon |
 | `details` | `true` | een tik opent het detailvenster |
+
+En per soort, aan of uit:
+
+| Optie | Standaard | Betekenis |
+|---|---|---|
+| `stars` | `true` | de sterren zelf |
+| `constellations` | `true` | de lijnfiguren van de sterrenbeelden |
+| `planets` | `true` | de planeten |
+| `moon` | `true` | de maan |
+| `sun` | `true` | de zon |
+| `satellites` | `true` | de satellieten uit de sensor |
+| `landmarks` | `true` | de ijkpunten op de horizon |
+
+Wat je uitzet verdwijnt ook uit de lijsten in het detailvenster en uit de
+regel onder de tegel. Twee dingen blijven staan: de lucht kleurt mee met
+de stand van de zon, ook als `sun` uit staat, en de schemeringstijden
+blijven in het venster zolang `sun` of `moon` aan is.
+
+In het detailvenster staat voor elk van deze soorten ook een knop. Daarmee
+zet je iets even weg zonder de kaart aan te passen; bij het opnieuw openen
+staat alles weer zoals het hier is ingesteld.
 
 ### Voorbeelden
 
@@ -148,9 +167,25 @@ entity: sensor.stars   # welke sensor
 view: sky              # of: line
 height: 200            # hoogte van de tegel
 magnitude: 4.8         # zwakste ster
-constellations: true   # sterrenbeelden tekenen
-landmarks: true        # ijkpunten op de horizon
 details: true          # tik opent het detailvenster
+stars: true            # sterren tekenen
+constellations: true   # sterrenbeelden tekenen
+planets: true          # planeten tekenen
+moon: true             # maan tekenen
+sun: true              # zon tekenen
+satellites: true       # satellieten tekenen
+landmarks: true        # ijkpunten op de horizon
+```
+
+**Alleen de sterrenbeelden**, zonder de rest erbij:
+
+```yaml
+type: custom:stars-card
+planets: false
+moon: false
+sun: false
+satellites: false
+landmarks: false
 ```
 
 **Een grotere hemel**, bijvoorbeeld op een tablet aan de muur:
@@ -200,7 +235,10 @@ Een tik op de tegel opent de hemel op ware grootte. Daar kun je:
 - **op iets tikken** om te zien wat het is
 - met de **tijdschuif** twaalf uur vooruit of achteruit kijken — zo zie je
   waar de ISS straks staat, of hoe de hemel er vannacht bij ligt
-- de knoppen **beelden** en **horizon** aan- en uitzetten
+- met de knoppen **sterren**, **beelden**, **planeten**, **maan**, **zon**,
+  **satellieten** en **horizon** een soort even wegzetten; de lijsten
+  eronder volgen mee, en bij het opnieuw openen staat alles weer zoals je
+  de kaart hebt ingesteld
 - in de lijsten eronder op een planeet, satelliet of ijkpunt tikken; de
   hemel draait er dan naartoe
 

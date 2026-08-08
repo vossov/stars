@@ -116,10 +116,25 @@ De kaart bouwt zijn DOM **één keer** op en werkt daarna alleen de inhoud
 bij. Ga niet terug naar `innerHTML` overschrijven bij elke `set hass`: dan
 verdwijnt het canvas en met hem de kijkrichting en de open dialoog.
 
+Bij `setConfig` gebeurt dat wél — de editor roept die bij elke aanpassing
+opnieuw aan op dezelfde kaart — en dan moet `_tegelHemel` op `null`. Blijft
+die verwijzing staan, dan wijst hij naar een weggegooid canvas en zoekt
+`_tekenTegel` naar elementen die er niet meer zijn.
+
 Wie een kaartoptie toevoegt raakt vier plekken: `setConfig`, de lijst
 `VELDEN` in de editor, het terugvalformulier eronder, en de optietabel in
 de README. Schrijf sleutels in `this._config` **voluit** (`view: view`,
 niet de verkorte vorm), want `tests/test_kaart.py` leest ze met een regex.
+
+Gaat het om een **soort die je aan en uit kunt zetten** — sterren,
+sterrenbeelden, planeten, maan, zon, satellieten, ijkpunten — zet hem dan
+in `ONDERDELEN`, de lijst boven `class Hemel`. Daaruit komen de
+standaardwaarden van `Hemel`, de knoppen in het venster, de stand van die
+knoppen en de vertaling van de kaartsleutel (`planets`) naar de
+tekenoptie (`planeten`, via `soortOpties`). `teken()` moet er zelf nog wel
+naar kijken; `tests/test_kaart.py` en `tests/browser/hemel_test.mjs`
+controleren dat een uitgezette soort ook echt van het scherm verdwijnt en
+dat de andere blijven staan.
 
 ## Valkuilen die al tijd hebben gekost
 
