@@ -27,6 +27,11 @@ jouw huis, waar dat ook staat.
   werkelijk ziet
 - **Een tijdschuif** waarmee je twaalf uur vooruit of achteruit kunt
   kijken
+- **Een feitje onder de tegel** dat steeds wisselt: hoeveel de dag korter
+  is dan gisteren, wanneer het volle maan is, welke ster het dichtst bij
+  het punt recht boven je hoofd staat, hoeveel van de 88 sterrenbeelden
+  er nu helemaal boven de horizon staan, of welke planeet er precies
+  boven de kerktoren hangt. In het venster staan ze allemaal op een rij
 
 Is er iets niet, dan blijft het weg. Geen Overpass betekent een horizon
 zonder namen; geen baangegevens betekent geen satellieten. Er wordt niets
@@ -134,6 +139,7 @@ type: custom:stars-card
 | `view` | `sky` | `sky` toont een kleine hemel, `line` een compacte regel |
 | `height` | `200` | hoogte van de tegel in pixels, alleen bij `sky` |
 | `magnitude` | `4.8` | de zwakste ster die wordt getekend |
+| `facts` | `true` | een wisselend feitje onder de tegel, en de hele lijst in het venster |
 | `details` | `true` | een tik opent het detailvenster |
 
 En per soort, aan of uit:
@@ -148,10 +154,11 @@ En per soort, aan of uit:
 | `satellites` | `true` | de satellieten uit de sensor |
 | `landmarks` | `true` | de ijkpunten op de horizon |
 
-Wat je uitzet verdwijnt ook uit de lijsten in het detailvenster en uit de
-regel onder de tegel. Twee dingen blijven staan: de lucht kleurt mee met
-de stand van de zon, ook als `sun` uit staat, en de schemeringstijden
-blijven in het venster zolang `sun` of `moon` aan is.
+Wat je uitzet verdwijnt ook uit de lijsten in het detailvenster, uit de
+regel onder de tegel en uit de feitjes: zet je de satellieten weg, dan
+komt er ook geen passage meer voorbij. Twee dingen blijven staan: de lucht
+kleurt mee met de stand van de zon, ook als `sun` uit staat, en de
+schemeringstijden blijven in het venster zolang `sun` of `moon` aan is.
 
 In het detailvenster staat voor elk van deze soorten ook een knop. Daarmee
 zet je iets even weg zonder de kaart aan te passen; bij het opnieuw openen
@@ -167,6 +174,7 @@ entity: sensor.stars   # welke sensor
 view: sky              # of: line
 height: 200            # hoogte van de tegel
 magnitude: 4.8         # zwakste ster
+facts: true            # wisselend feitje onder de tegel
 details: true          # tik opent het detailvenster
 stars: true            # sterren tekenen
 constellations: true   # sterrenbeelden tekenen
@@ -197,8 +205,9 @@ magnitude: 5.0
 ```
 
 **Een regel die er altijd staat.** Deze weergave is compact: hoe donker
-het is, de maanfase, welke planeten er staan, en wanneer de eerstvolgende
-satelliet langskomt:
+het is, het feitje van dit moment, en wanneer de eerstvolgende satelliet
+langskomt. Met `facts: false` staat er in plaats van het feitje de korte
+samenvatting: de maanfase en welke planeten er nu staan:
 
 ```yaml
 type: custom:stars-card
@@ -241,6 +250,10 @@ Een tik op de tegel opent de hemel op ware grootte. Daar kun je:
   de kaart hebt ingesteld
 - in de lijsten eronder op een planeet, satelliet of ijkpunt tikken; de
   hemel draait er dan naartoe
+- bovenaan **alle feitjes** lezen die op dit moment ergens op slaan, in
+  plaats van het ene dat toevallig onder de tegel staat; ook daar draait
+  de hemel naar het onderwerp toe als je erop tikt. Verzet je de
+  tijdschuif, dan verschuiven de feitjes mee
 
 ## Waar de gegevens vandaan komen
 
@@ -286,6 +299,15 @@ telescoop op te richten.
   en dan te bisecteren, en zijn op een halve minuut nauwkeurig. Op
   poolhoogte is er soms geen op- of ondergang; dan staat er een streepje
   in plaats van een verzonnen tijd.
+- **De feitjes** rekenen met dezelfde getallen als de tekening en zijn
+  dus even nauwkeurig — geen ervan komt uit een lijstje. Het moment van
+  volle of nieuwe maan wordt gezocht met dezelfde maanpositie en klopt
+  daarmee tot op enkele minuten. Ontbreekt de bron, dan verdwijnt het
+  feitje: zonder ijkpunten staat er niets over de horizon, zonder
+  baangegevens niets over passages, en boven de poolcirkel niets over een
+  daglengte die er niet is. Twee feitjes gaan uit van de klok van je
+  browser: "vandaag duurt de dag" en "de zon staat vandaag om … op haar
+  hoogst" nemen de kalenderdag van je eigen tijdzone.
 
 ## De kaart verschijnt niet
 

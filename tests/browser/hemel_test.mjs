@@ -52,6 +52,8 @@ const namen = [
   'satelliet_op', 'sterkleur', 'naarVector', 'vanVector', 'eenGraadRichting',
   'Hemel', 'blokZonMaan', 'blokPlaneten', 'blokSatellieten', 'blokIjkpunten',
   'ONDERDELEN', 'soortOpties', 'KOMPAS',
+  'feitjes', 'blokFeitjes', 'windstreek', 'duurTekst', 'hoekTussen',
+  'daglengte', 'volgendeFase', 'uiterste', 'zonHoogte',
 ];
 vm.runInContext(
   bron + '\n;globalThis.__uit = {' + namen.map((n) => `${n}`).join(',') + '};',
@@ -759,6 +761,154 @@ test('lege gegevens leveren een nette melding en geen kapotte HTML', () => {
   for (const html of [M.blokSatellieten(new Date(), [], []), M.blokIjkpunten([], '')]) {
     eis(html.includes('<section>'), 'geen section');
     eis(!/undefined|NaN/.test(html), `onverwerkte waarde: ${html}`);
+  }
+});
+
+/* ── feitjes ───────────────────────────────────────────────────────── */
+
+/* Alles wat de feitjes vertellen komt uit de rekenkant hierboven, dus dat
+ * hoeft hier niet nog eens nagerekend te worden. Wat hier wél wordt
+ * gecontroleerd: dat er niets verzonnen wordt zodra een bron ontbreekt,
+ * dat de schakelaars gerespecteerd worden, en dat de losse hulpstukken
+ * kloppen met iets wat je onafhankelijk weet — de synodische maand, de
+ * middagzon op de evening, twaalf uur dag op de evening. */
+
+const ALLES_AAN = { sterren: true, figuren: true, planeten: true, maan: true,
+  zon: true, satellieten: true, ijkpunten: true };
+
+function gegevensVoor(extra) {
+  return Object.assign({
+    lat: UTRECHT.lat, lon: UTRECHT.lon, bekend: true,
+    ijkpunten: [], satellieten: [], passages: [], bron: '', toestand: '',
+  }, extra || {});
+}
+
+test('er zijn ruim voldoende feitjes om uit te kiezen', () => {
+  const lijst = M.feitjes(new Date('2026-08-09T22:30:00Z'),
+    gegevensVoor({ ijkpunten: IJKPUNTEN, satellieten: SATELLIETEN }), ALLES_AAN);
+  eis(lijst.length >= 15, `slechts ${lijst.length} feitjes`);
+  const teksten = new Set(lijst.map((f) => f.tekst));
+  eis(teksten.size === lijst.length, 'hetzelfde feitje staat er twee keer in');
+});
+
+test('een feitje is een hele zin zonder gaten', () => {
+  for (const iso of ['2026-01-15T18:00:00Z', '2026-06-21T12:00:00Z', '2026-12-21T03:00:00Z']) {
+    for (const [lat, lon] of [[UTRECHT.lat, UTRECHT.lon], [78.2, 15.6], [-33.9, 151.2], [0.3, 32.6]]) {
+      for (const f of M.feitjes(new Date(iso), gegevensVoor({ lat, lon }), ALLES_AAN)) {
+        eis(/[.]$/.test(f.tekst), `zin zonder punt op ${lat}°: ${f.tekst}`);
+        eis(!/undefined|NaN|Invalid Date|\[object/.test(f.tekst),
+          `onverwerkte waarde op ${lat}°: ${f.tekst}`);
+        eis(!f.kijk || /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(f.kijk),
+          `onbruikbare kijkrichting: ${f.kijk}`);
+      }
+    }
+  }
+});
+
+test('zonder gegevens komt er niets uit de lucht vallen', () => {
+  // geen locatie: dan valt er niets te rekenen en hoort er niets te staan
+  eis(M.feitjes(new Date(), { bekend: false }, ALLES_AAN).length === 0,
+    'feitjes zonder bekende locatie');
+
+  // zonder baangegevens en zonder ijkpunten mag er niets over gezegd worden
+  const zonder = M.feitjes(new Date(), gegevensVoor({}), ALLES_AAN);
+  for (const f of zonder) {
+    eis(!/passage|ISS|komt .* over:|Het verste punt|steekt het verst/.test(f.tekst),
+      `feitje over ontbrekende gegevens: ${f.tekst}`);
+  }
+});
+
+test('een uitgezette soort levert ook geen feitjes meer', () => {
+  const g = gegevensVoor({ ijkpunten: IJKPUNTEN, satellieten: SATELLIETEN });
+  const uit = {};
+  for (const o of M.ONDERDELEN) uit[o.sleutel] = false;
+  eis(M.feitjes(new Date(), g, uit).length === 0, 'feitjes terwijl alles uitstaat');
+
+  const alleenMaan = Object.assign({}, uit, { maan: true });
+  const lijst = M.feitjes(new Date(), g, alleenMaan);
+  eis(lijst.length > 0, 'geen enkel feitje over de maan');
+  for (const f of lijst) {
+    eis(/maan|Maan/.test(f.tekst), `dit gaat niet over de maan: ${f.tekst}`);
+  }
+});
+
+test('de ijkpunten uit de sensor komen woordelijk terug', () => {
+  const lijst = M.feitjes(new Date(), gegevensVoor({ ijkpunten: IJKPUNTEN }), ALLES_AAN);
+  const alles = lijst.map((f) => f.tekst).join(' ');
+  eis(alles.includes('Zendmast'), 'het verste ijkpunt wordt niet genoemd');
+  // Vleuten heeft geen hoogte; daar mag dus geen hoekhoogte over verteld worden
+  eis(!/Vleuten steekt/.test(alles), 'een ijkpunt zonder hoogte krijgt er toch een');
+});
+
+test('het blok voor het venster levert geldige HTML', () => {
+  const lijst = M.feitjes(new Date(), gegevensVoor({ ijkpunten: IJKPUNTEN }), ALLES_AAN);
+  const html = M.blokFeitjes(lijst);
+  eis(html.startsWith('<section>') && html.trim().endsWith('</section>'), 'geen nette section');
+  eis(!/undefined|NaN|\[object/.test(html), 'onverwerkte waarde in de HTML');
+  const open = (html.match(/<li\b/g) || []).length;
+  eis(open === (html.match(/<\/li>/g) || []).length, 'niet elke <li> wordt gesloten');
+  eis(open === lijst.length, `${open} regels voor ${lijst.length} feitjes`);
+  eis(M.blokFeitjes([]).includes('<section>'), 'een lege lijst geeft geen nette melding');
+});
+
+test('een naam met een apostrof of punthaak blijft ongevaarlijk', () => {
+  const stout = [{ name: '<b>"Bidelman\'s" & co</b>', bearing: 12.3,
+    distance_km: 8.1, elevation_deg: 0.9 }];
+  const html = M.blokFeitjes(M.feitjes(new Date(), gegevensVoor({ ijkpunten: stout }), ALLES_AAN));
+  eis(!html.includes('<b>'), 'de HTML uit een ijkpuntnaam komt ongefilterd door');
+  eis(html.includes('&lt;b&gt;'), 'de naam wordt helemaal niet getoond');
+});
+
+test('de windstreken lopen met de klok mee', () => {
+  eis(M.windstreek(0) === 'het noorden', M.windstreek(0));
+  eis(M.windstreek(90) === 'het oosten', M.windstreek(90));
+  eis(M.windstreek(180) === 'het zuiden', M.windstreek(180));
+  eis(M.windstreek(271) === 'het westen', M.windstreek(271));
+  eis(M.windstreek(359) === 'het noorden', M.windstreek(359));
+});
+
+test('een tijdsduur staat in behoorlijk Nederlands', () => {
+  eis(M.duurTekst(1) === '1 minuut', M.duurTekst(1));
+  eis(M.duurTekst(2) === '2 minuten', M.duurTekst(2));
+  eis(M.duurTekst(60) === '1 uur', M.duurTekst(60));
+  eis(M.duurTekst(125) === '2 uur en 5 minuten', M.duurTekst(125));
+});
+
+test('de hoek tussen twee standen klopt met de meetkunde', () => {
+  ruwweg(M.hoekTussen({ alt: 90, az: 0 }, { alt: 0, az: 123 }), 90, 1e-6, 'zenit tot horizon');
+  ruwweg(M.hoekTussen({ alt: 10, az: 0 }, { alt: 10, az: 0 }), 0, 1e-6, 'dezelfde stand');
+  ruwweg(M.hoekTussen({ alt: 0, az: 0 }, { alt: 0, az: 180 }), 180, 1e-6, 'noord tot zuid');
+});
+
+test('de daglengte uit de feitjes klopt met de evening', () => {
+  // op de evening duurt de dag overal ongeveer twaalf uur; met refractie
+  // erbij iets meer, en dat loopt op naar de polen
+  ruwweg(M.daglengte(new Date('2026-03-20T12:00:00Z'), 0, 0) / 60, 12.1, 0.3, 'evening op de evenaar');
+  ruwweg(M.daglengte(new Date('2026-03-20T12:00:00Z'), UTRECHT.lat, 0) / 60, 12.2, 0.3,
+    'evening in Utrecht');
+  eis(M.daglengte(new Date('2026-06-21T12:00:00Z'), 89, 0) === null,
+    'daglengte gemeld terwijl de zon op de pool niet opkomt');
+});
+
+test('twee volle manen liggen een synodische maand uit elkaar', () => {
+  // de synodische maand duurt 29,53 dagen; dat is een gegeven van buiten
+  const eerste = M.volgendeFase(new Date('2026-02-01T00:00:00Z').getTime(), 180);
+  eis(eerste, 'geen volle maan gevonden');
+  const tweede = M.volgendeFase(eerste.getTime() + 3600e3, 180);
+  ruwweg((tweede - eerste) / 86400e3, 29.53, 0.6, 'tijd tussen twee volle manen');
+  // en op dat moment is de maan ook echt vol
+  const k = M.maanPositie(M.juliaanseDag(eerste)).verlicht;
+  eis(k > 0.99, `bij de gemelde volle maan is ${Math.round(k * 100)}% verlicht`);
+  const nieuw = M.volgendeFase(new Date('2026-02-01T00:00:00Z').getTime(), 0);
+  eis(M.maanPositie(M.juliaanseDag(nieuw)).verlicht < 0.01, 'nieuwe maan is niet donker');
+});
+
+test('de hoogste zonnestand op de evening is het complement van de breedte', () => {
+  // op de evening staat de zon in de meridiaan op 90° min de breedtegraad
+  for (const lat of [0, 30, 52.105, -20]) {
+    const dag = new Date('2026-03-20T00:00:00Z').getTime();
+    const top = M.uiterste(M.zonHoogte(lat, 0), dag, dag + 86400e3, true, 20);
+    ruwweg(top.h, 90 - Math.abs(lat), 0.6, `middagzon op ${lat}°`);
   }
 });
 

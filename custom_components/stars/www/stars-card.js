@@ -13,6 +13,7 @@
  *   details        true (standaard) opent bij een tik het volledige venster
  *   height         hoogte van de tegel in pixels (standaard 200)
  *   magnitude      grensmagnitude van de getoonde sterren (standaard 4.8)
+ *   facts          true (standaard) zet er een wisselend feitje onder
  *
  * Wat er getekend wordt, per soort aan of uit (alle standaard true):
  *   stars          de sterren zelf
@@ -392,11 +393,21 @@ function overgangen(hoogte, van, tot, drempel, stapMin = 4) {
   return uit;
 }
 
+/* De vier schemerdrempels tasten stuk voor stuk dezelfde momenten af, en
+ * de feitjes lopen er nog eens langs. Daarom onthoudt elke hoogtefunctie
+ * wat ze al heeft uitgerekend; dat scheelt op een oude tablet het
+ * grootste deel van het werk. De opslag leeft zolang de functie leeft —
+ * één berekening lang — en groeit dus niet aan. */
 function zonHoogte(lat, lon) {
+  const bewaard = {};
   return (ms) => {
+    const bekend = bewaard[ms];
+    if (bekend !== undefined) return bekend;
     const jd = juliaanseDag(new Date(ms));
     const z = zonPositie(jd);
-    return naarAltAz(z.ra, z.dec, jd, lat, lon).alt;
+    const alt = naarAltAz(z.ra, z.dec, jd, lat, lon).alt;
+    bewaard[ms] = alt;
+    return alt;
   };
 }
 
@@ -1138,6 +1149,468 @@ function blokIjkpunten(ijkpunten, bron) {
     ${bron ? `<p class="bron">${esc(bron)}</p>` : ''}</section>`;
 }
 
+/* ── feitjes ─────────────────────────────────────────────────────── */
+
+/* Wat er aan de hemel te vertellen valt, in losse zinnen.
+ *
+ * Elk feitje wordt uit de stand op dat moment gerekend; er staat niets
+ * ingebakken. Levert een berekening niets op — geen baangegevens, geen
+ * ijkpunten, een ster die hier nooit opkomt — dan valt dat feitje weg,
+ * in plaats van dat er iets verzonnen wordt. Wat overblijft draait langs
+ * op de tegel en staat in het venster op een rij.
+ *
+ * Een feitje is `{ tekst, kijk }`, waarbij `kijk` leeg is of `'az,alt'`;
+ * in dat laatste geval draait een tik in het venster de hemel ernaartoe. */
+
+/* Hoe lang hetzelfde feitje blijft staan. Gelijk aan de tik van de kaart,
+ * zodat er bij elke bijwerking één opschuift en de lijst vanzelf helemaal
+ * langskomt. */
+const FEIT_TEMPO = 30000;
+
+const HELDERE_STERREN = STERREN.filter((s) => s.naam && s.mag < 2.5);
+
+const WINDSTREKEN = ['het noorden', 'het noordoosten', 'het oosten', 'het zuidoosten',
+  'het zuiden', 'het zuidwesten', 'het westen', 'het noordwesten'];
+
+/** De windstreek in woorden: grover dan `kompas`, maar leesbaar in een zin. */
+const windstreek = (az) => WINDSTREKEN[Math.round(((az % 360) + 360) % 360 / 45) % 8];
+
+/** Een getal met een komma, zoals het in het Nederlands hoort. */
+const komma = (x, n) => x.toFixed(n === undefined ? 1 : n).replace('.', ',');
+
+const meervoud = (n, een, meer) => `${n} ${n === 1 ? een : meer}`;
+
+const TELWOORDEN = ['geen', 'één', 'twee', 'drie', 'vier', 'vijf', 'zes',
+  'zeven', 'acht', 'negen', 'tien', 'elf', 'twaalf'];
+
+/** Kleine aantallen lezen voluit prettiger dan als cijfer. */
+const telwoord = (n) => (n >= 0 && n < TELWOORDEN.length ? TELWOORDEN[n] : String(n));
+
+/** Met een hoofdletter, voor een zin die met een tijdsduur begint. */
+const hoofdletter = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Een tijdsduur in hele uren en minuten. */
+function duurTekst(minuten) {
+  const m = Math.max(0, Math.round(minuten));
+  const uren = Math.floor(m / 60), rest = m % 60;
+  if (uren && rest) return `${meervoud(uren, 'uur', 'uur')} en ${meervoud(rest, 'minuut', 'minuten')}`;
+  if (uren) return meervoud(uren, 'uur', 'uur');
+  return meervoud(rest, 'minuut', 'minuten');
+}
+
+/** Hoe ver iets nog weg is: in minuten, uren of dagen, wat het beste past. */
+function overTekst(vanMs, totMs) {
+  const min = (totMs - vanMs) / 60000;
+  if (min < 90) return `over ${duurTekst(min)}`;
+  if (min < 36 * 60) return `over ${meervoud(Math.round(min / 60), 'uur', 'uur')}`;
+  return `over ${meervoud(Math.round(min / 1440), 'dag', 'dagen')}`;
+}
+
+/** Hoek tussen twee standen aan de hemel, in graden. */
+function hoekTussen(a, b) {
+  const v = naarVector(a.alt, a.az), w = naarVector(b.alt, b.az);
+  const dot = v[0] * w[0] + v[1] * w[1] + v[2] * w[2];
+  return Math.acos(Math.max(-1, Math.min(1, dot))) * R2D;
+}
+
+/** Het hoogste of laagste punt van een hoogtefunctie binnen een tijdvak.
+ *
+ * Eerst grof aftasten, dan rond de beste waarde per halve minuut. Dat is
+ * genoeg voor "wanneer staat de zon op haar hoogst": rond het uiterste
+ * verandert de hoogte per minuut nog geen honderdste graad. */
+function uiterste(hoogte, van, tot, hoogst, stapMin) {
+  const zoek = (a, b, stap) => {
+    let beste = { t: a, h: hoogte(a) };
+    for (let t = a + stap; t <= b; t += stap) {
+      const h = hoogte(t);
+      if (hoogst ? h > beste.h : h < beste.h) beste = { t: t, h: h };
+    }
+    return beste;
+  };
+  const grof = zoek(van, tot, stapMin * 60000);
+  const rand = stapMin * 60000;
+  return zoek(Math.max(van, grof.t - rand), Math.min(tot, grof.t + rand), 30000);
+}
+
+/** Lengte van de lichte dag op de kalenderdag van `d`, in minuten.
+ *
+ * Komt de zon die dag niet op of niet onder — poolnacht, middernachtzon —
+ * dan komt er niets terug en verdwijnt het feitje. */
+function daglengte(d, lat, lon) {
+  const begin = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const g = overgangen(zonHoogte(lat, lon), begin, begin + 36 * 3600e3, -0.833, 8);
+  const op = g.find((x) => x.op);
+  if (!op) return null;
+  const onder = g.find((x) => !x.op && x.t > op.t);
+  return onder ? (onder.t - op.t) / 60000 : null;
+}
+
+/** Het eerstvolgende moment waarop de maan een fasehoek passeert.
+ *
+ * 0 is nieuwe maan, 180 volle. De hoek loopt in ruim 29 dagen één keer
+ * rond — een graad of twaalf per stap van twaalf uur — dus er kan geen
+ * doorgang tussenuit vallen. */
+function volgendeFase(nuMs, doel) {
+  const verschil = (ms) =>
+    (((maanPositie(juliaanseDag(new Date(ms))).hoek - doel) + 540) % 360) - 180;
+  const stap = 12 * 3600e3;
+  let vorigT = nuMs, vorigH = verschil(nuMs);
+  for (let t = nuMs + stap; t <= nuMs + 32 * 86400e3; t += stap) {
+    const h = verschil(t);
+    if (vorigH < 0 && h >= 0) {
+      let a = vorigT, b = t;
+      for (let k = 0; k < 24; k++) {
+        const m = (a + b) / 2;
+        if (verschil(m) < 0) a = m; else b = m;
+      }
+      return new Date((a + b) / 2);
+    }
+    vorigT = t; vorigH = h;
+  }
+  return null;
+}
+
+/** Alle feitjes die op dit moment ergens op slaan.
+ *
+ * `soort` is dezelfde aan/uit-stand als de tekening gebruikt: wie de
+ * satellieten wegzet, wil er ook niets over lezen. */
+function feitjes(nu, g, soort) {
+  const lijst = [];
+  if (!g || !g.bekend) return lijst;
+  const lat = g.lat, lon = g.lon;
+  const ms = nu.getTime();
+  const jd = juliaanseDag(nu);
+  const voeg = (tekst, kijk) => { if (tekst) lijst.push({ tekst: tekst, kijk: kijk || '' }); };
+  const heen = (aa) => (aa && aa.alt > 0 ? `${aa.az.toFixed(1)},${aa.alt.toFixed(1)}` : '');
+  const sterAA = (s, opJd) => naarAltAz(s.ra, s.dec, opJd === undefined ? jd : opJd, lat, lon);
+
+  const zon = zonPositie(jd);
+  const zonAA = naarAltAz(zon.ra, zon.dec, jd, lat, lon);
+  const maan = maanPositie(jd);
+  const maanAA = naarAltAz(maan.ra, maan.dec, jd, lat, lon);
+  /* De op- en ondergangstijden en de stand van alle sterren zijn het
+   * duurste wat hier gebeurt. Staat de zon, de maan of de sterren uit,
+   * dan hoeft dat werk niet gedaan te worden — vandaar deze twee, die
+   * pas rekenen als er iets naar vraagt en het daarna vasthouden. */
+  let _tijden = null;
+  const tijden = () => _tijden || (_tijden = hemeltijden(nu, lat, lon));
+  let _standen = null;
+  const standen = () => _standen
+    || (_standen = STERREN.map((s) => naarAltAz(s.ra, s.dec, jd, lat, lon)));
+  const zh = zonHoogte(lat, lon);
+
+  /* De stand van een hemellichaam op een later tijdstip; gebruikt om te
+   * zeggen in welke windstreek iets op- of ondergaat. */
+  const zonAzOp = (d) => {
+    if (!d) return null;
+    const j = juliaanseDag(d), z = zonPositie(j);
+    return naarAltAz(z.ra, z.dec, j, lat, lon).az;
+  };
+  const maanAzOp = (d) => {
+    if (!d) return null;
+    const j = juliaanseDag(d), m = maanPositie(j);
+    return naarAltAz(m.ra, m.dec, j, lat, lon).az;
+  };
+
+  /* ── de zon ── */
+  if (soort.zon) {
+    const vandaag = daglengte(nu, lat, lon);
+    if (vandaag) {
+      voeg(`Vandaag duurt de dag ${duurTekst(vandaag)}, van zonsopkomst tot zonsondergang.`);
+      const gisteren = daglengte(new Date(ms - 86400e3), lat, lon);
+      if (gisteren) {
+        const sec = Math.round((vandaag - gisteren) * 60);
+        voeg(Math.abs(sec) < 45
+          ? `De dag is vrijwel even lang als gisteren: het scheelt ${meervoud(Math.abs(sec), 'seconde', 'seconden')}.`
+          : `De dag is ${duurTekst(Math.abs(sec) / 60)} ${sec > 0 ? 'langer' : 'korter'} dan gisteren.`);
+      }
+    }
+
+    const t = tijden();
+    if (zonAA.alt > -0.833 && t.zon_onder && t.zon_onder > nu) {
+      const az = zonAzOp(t.zon_onder);
+      voeg(`Nog ${duurTekst((t.zon_onder - nu) / 60000)} tot zonsondergang; de zon zakt weg in ${windstreek(az)}, op ${Math.round(az)}°.`,
+        heen(zonAA));
+    } else if (zonAA.alt <= -0.833 && t.zon_op && t.zon_op > nu) {
+      const az = zonAzOp(t.zon_op);
+      voeg(`De zon komt ${overTekst(ms, t.zon_op.getTime())} op, in ${windstreek(az)}.`);
+    }
+
+    const laagst = uiterste(zh, ms, ms + 24 * 3600e3, false, 20);
+    if (laagst.h > 0) {
+      voeg(`De zon gaat het komende etmaal helemaal niet onder: op haar laagst staat ze nog ${Math.round(laagst.h)}° boven de horizon.`);
+    } else if (laagst.h > -18) {
+      voeg(`Het wordt de komende nacht niet helemaal donker: de zon zakt niet dieper dan ${Math.round(-laagst.h)}° onder de horizon, en pas onder de 18° noemen sterrenkijkers het nacht.`);
+    } else if (t.astro_onder && t.astro_op) {
+      voeg(`Echt donker — de zon dieper dan 18° onder de horizon — is het van ${klok(t.astro_onder)} tot ${klok(t.astro_op)}.`);
+    }
+
+    const dagBegin = new Date(nu.getFullYear(), nu.getMonth(), nu.getDate()).getTime();
+    const hoogst = uiterste(zh, dagBegin, dagBegin + 86400e3, true, 20);
+    voeg(hoogst.h > 0
+      ? `De zon staat vandaag om ${klok(new Date(hoogst.t))} op haar hoogst: ${Math.round(hoogst.h)}° boven de horizon.`
+      : `De zon komt vandaag niet boven de horizon uit; ze blijft ${Math.round(-hoogst.h)}° eronder.`);
+  }
+
+  /* ── de maan ── */
+  if (soort.maan) {
+    const pct = Math.round(maan.verlicht * 100);
+    voeg(`De maan is voor ${pct}% verlicht: ${maanfase(maan.verlicht, maan.wassend)}.`,
+      heen(maanAA));
+
+    const vol = volgendeFase(ms, 180), nieuw = volgendeFase(ms, 0);
+    const eerste = (vol && nieuw)
+      ? (vol < nieuw ? { d: vol, wat: 'volle maan' } : { d: nieuw, wat: 'nieuwe maan' })
+      : (vol ? { d: vol, wat: 'volle maan' } : (nieuw ? { d: nieuw, wat: 'nieuwe maan' } : null));
+    if (eerste) {
+      voeg(`Het is ${overTekst(ms, eerste.d.getTime())} ${eerste.wat}, op ${eerste.d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}.`);
+    }
+
+    const t = tijden();
+    if (maanAA.alt > 0 && t.maan_onder && t.maan_onder > nu) {
+      voeg(`De maan staat nu ${Math.round(maanAA.alt)}° hoog in ${windstreek(maanAA.az)} en gaat om ${klok(t.maan_onder)} onder.`,
+        heen(maanAA));
+    } else if (t.maan_op && t.maan_op > nu) {
+      voeg(`De maan komt om ${klok(t.maan_op)} op, in ${windstreek(maanAzOp(t.maan_op))}.`);
+    }
+
+    let dichtste = null;
+    for (const s of HELDERE_STERREN) {
+      const d = hoekTussen(maanAA, sterAA(s));
+      if (!dichtste || d < dichtste.d) dichtste = { s: s, d: d };
+    }
+    if (dichtste && dichtste.d < 10) {
+      voeg(`De maan staat nu ${komma(dichtste.d)}° van ${dichtste.s.naam} vandaan; van alle heldere sterren staat die er het dichtst bij.`,
+        heen(maanAA));
+    }
+  }
+
+  /* ── de planeten ── */
+  const planeten = PLANETEN.map((pl) => {
+    const pos = planeetPositie(pl.el, pl.v0, jd);
+    return { pl: pl, pos: pos, aa: naarAltAz(pos.ra, pos.dec, jd, lat, lon) };
+  });
+  if (soort.planeten) {
+    const boven = planeten.filter((x) => x.aa.alt > 0);
+    if (boven.length) {
+      const helderste = boven.reduce((a, b) => (b.pos.mag < a.pos.mag ? b : a));
+      voeg(`Van de planeten staat ${helderste.pl.naam} er nu het helderste bij: magnitude ${komma(helderste.pos.mag)}, ${Math.round(helderste.aa.alt)}° hoog in ${windstreek(helderste.aa.az)}.`,
+        heen(helderste.aa));
+
+      const bloot = boven.filter((x) => x.pos.mag < 6).length;
+      voeg(`Er ${boven.length === 1 ? 'staat' : 'staan'} nu ${telwoord(boven.length)} ${boven.length === 1 ? 'planeet' : 'planeten'} boven de horizon, waarvan er ${telwoord(bloot)} helderder ${bloot === 1 ? 'is' : 'zijn'} dan magnitude 6 — de grens van het blote oog.`);
+
+      const zwak = boven.filter((x) => x.pos.mag > 6);
+      if (zwak.length) {
+        const z = zwak[0];
+        voeg(`${z.pl.naam} staat wel boven de horizon, maar met magnitude ${komma(z.pos.mag)} heb je er een verrekijker bij nodig.`,
+          heen(z.aa));
+      }
+    } else {
+      voeg('Er staat op dit moment geen enkele planeet boven de horizon.');
+    }
+
+    let paar = null;
+    for (let i = 0; i < boven.length; i++) {
+      for (let j = i + 1; j < boven.length; j++) {
+        const d = hoekTussen(boven[i].aa, boven[j].aa);
+        if (!paar || d < paar.d) paar = { a: boven[i], b: boven[j], d: d };
+      }
+    }
+    if (paar && paar.d < 10) {
+      voeg(`${paar.a.pl.naam} en ${paar.b.pl.naam} staan nu maar ${komma(paar.d)}° uit elkaar.`,
+        heen(paar.a.aa));
+    }
+
+    /* De binnenplaneten komen nooit ver van de zon; dat is precies waarom
+     * je ze alleen in de schemering ziet. */
+    for (const grens of [{ naam: 'Mercurius', max: 28 }, { naam: 'Venus', max: 47 }]) {
+      const x = planeten.find((p) => p.pl.naam === grens.naam);
+      if (x && x.aa.alt > 0) {
+        voeg(`${grens.naam} staat nu ${Math.round(hoekTussen(x.aa, zonAA))}° van de zon af; verder dan ongeveer ${grens.max}° komt die vanaf de aarde nooit.`,
+          heen(x.aa));
+      }
+    }
+
+    if (soort.maan && maanAA.alt > 0) {
+      for (const x of planeten) {
+        const d = hoekTussen(maanAA, x.aa);
+        if (x.aa.alt > 0 && d < 8) {
+          voeg(`De maan en ${x.pl.naam} staan vlak bij elkaar: ${komma(d)}° uit elkaar.`, heen(x.aa));
+        }
+      }
+    }
+  }
+
+  /* ── de sterren ── */
+  if (soort.sterren) {
+    let hoogste = null, helderste = null, roodste = null, blauwste = null;
+    let boven = 0;
+    const stand = standen();
+    for (let i = 0; i < STERREN.length; i++) {
+      const s = STERREN[i], aa = stand[i];
+      if (aa.alt <= 0) continue;
+      boven++;
+      if (!s.naam) continue;
+      if (!hoogste || aa.alt > hoogste.aa.alt) hoogste = { s: s, aa: aa };
+      if (!helderste || s.mag < helderste.s.mag) helderste = { s: s, aa: aa };
+      if (s.mag < 2.5) {
+        if (!roodste || s.bv > roodste.s.bv) roodste = { s: s, aa: aa };
+        if (!blauwste || s.bv < blauwste.s.bv) blauwste = { s: s, aa: aa };
+      }
+    }
+    voeg(`Van de ${STERREN.length} sterren in deze kaart staan er nu ${boven} boven de horizon.`);
+    if (helderste) {
+      voeg(`De helderste ster boven de horizon is ${helderste.s.naam}, magnitude ${komma(helderste.s.mag)}, ${Math.round(helderste.aa.alt)}° hoog in ${windstreek(helderste.aa.az)}.`,
+        heen(helderste.aa));
+    }
+    if (hoogste) {
+      voeg(`Het dichtst bij het punt recht boven je hoofd staat nu ${hoogste.s.naam}, op ${komma(90 - hoogste.aa.alt)}° daarvandaan.`,
+        heen(hoogste.aa));
+    }
+    if (roodste && roodste.s.bv > 1.2) {
+      voeg(`De roodste heldere ster boven de horizon is nu ${roodste.s.naam}; zijn kleurindex is de hoogste van wat er op dit moment te zien is.`,
+        heen(roodste.aa));
+    }
+    if (blauwste && blauwste.s.bv < 0.1) {
+      voeg(`${blauwste.s.naam} is nu de blauwste van de heldere sterren boven de horizon.`,
+        heen(blauwste.aa));
+    }
+
+    /* Wat dichter bij de hemelpool staat dan je eigen breedte, komt hier
+     * nooit onder de horizon. */
+    const grens = 90 - Math.abs(lat);
+    const rond = HELDERE_STERREN
+      .filter((s) => (lat >= 0 ? s.dec > grens : s.dec < -grens))
+      .sort((a, b) => a.mag - b.mag)[0];
+    if (rond) {
+      voeg(`Op ${komma(Math.abs(lat))}° ${lat >= 0 ? 'noorderbreedte' : 'zuiderbreedte'} gaat ${rond.naam} nooit onder: hij draait rond de hemelpool zonder de horizon te raken.`,
+        heen(sterAA(rond)));
+    }
+
+    const polaris = STERREN.find((s) => s.naam === 'Polaris');
+    if (polaris && lat > 5) {
+      voeg(`De poolster staat hier ${Math.round(sterAA(polaris).alt)}° boven de horizon — even hoog als je noorderbreedte, ${komma(lat)}°.`,
+        heen(sterAA(polaris)));
+    }
+
+    const opkomend = HELDERE_STERREN.find((s) => {
+      const aa = sterAA(s);
+      return aa.alt > 0 && aa.alt < 4 && sterAA(s, jd + 15 / 1440).alt > aa.alt;
+    });
+    if (opkomend) {
+      voeg(`${opkomend.naam} klimt net boven de horizon, in ${windstreek(sterAA(opkomend).az)}.`,
+        heen(sterAA(opkomend)));
+    }
+  }
+
+  /* ── de sterrenbeelden ── */
+  if (soort.figuren) {
+    let hoogsteBeeld = null, heel = 0;
+    const stand = standen();
+    for (const beeld of FIGUREN) {
+      const idx = [];
+      for (const lijn of beeld.lijnen) for (const i of lijn) if (idx.indexOf(i) < 0) idx.push(i);
+      if (!idx.length) continue;
+      let som = 0, laagste = 90;
+      for (const i of idx) {
+        som += stand[i].alt;
+        if (stand[i].alt < laagste) laagste = stand[i].alt;
+      }
+      const gemiddeld = som / idx.length;
+      if (laagste > 0) heel++;
+      if (!hoogsteBeeld || gemiddeld > hoogsteBeeld.alt) {
+        hoogsteBeeld = { beeld: beeld, alt: gemiddeld, aa: stand[idx[0]] };
+      }
+    }
+    if (hoogsteBeeld && hoogsteBeeld.alt > 0) {
+      voeg(`Van de sterrenbeelden staat ${hoogsteBeeld.beeld.naam} nu het hoogst: gemiddeld ${Math.round(hoogsteBeeld.alt)}° boven de horizon.`,
+        heen(hoogsteBeeld.aa));
+    }
+    voeg(`${heel} van de ${FIGUREN.length} sterrenbeelden staan op dit moment helemaal boven de horizon.`);
+  }
+
+  /* ── satellieten ── */
+  if (soort.satellieten) {
+    for (const s of (g.satellieten || [])) {
+      const pos = satelliet_op(s.track, ms);
+      if (pos && pos.alt > 0) {
+        voeg(`${s.name} staat nu ${Math.round(pos.alt)}° hoog in ${windstreek(pos.az)}${s.sunlit === false ? ', maar in de schaduw van de aarde' : ' en wordt door de zon beschenen'}.`,
+          heen(pos));
+      }
+    }
+    const komend = (g.passages || [])
+      .map((p) => ({ p: p, t: new Date(p.start) }))
+      .filter((x) => x.t > nu)
+      .sort((a, b) => a.t - b.t);
+    if (komend.length) {
+      const eerst = komend[0].p;
+      voeg(`${hoofdletter(overTekst(ms, komend[0].t.getTime()))} komt ${eerst.name} over: van ${windstreek(eerst.start_azimuth)} naar ${windstreek(eerst.end_azimuth)}, tot ${Math.round(eerst.max_altitude)}° hoog.`);
+      const hoogste = komend.reduce((a, b) => (b.p.max_altitude > a.p.max_altitude ? b : a));
+      if (hoogste.p !== eerst) {
+        voeg(`De hoogste passage die eraan komt is ${hoogste.p.name}, ${hoogste.t.toLocaleDateString(undefined, { weekday: 'long' })} om ${klok(hoogste.t)}, tot ${Math.round(hoogste.p.max_altitude)}° hoog.`);
+      }
+    }
+  }
+
+  /* ── de horizon ── */
+  if (soort.ijkpunten && (g.ijkpunten || []).length) {
+    const punten = g.ijkpunten;
+    const verste = punten.reduce((a, b) => (Number(b.distance_km) > Number(a.distance_km) ? b : a));
+    voeg(`Het verste punt op je horizon is ${verste.name}, ${komma(Number(verste.distance_km))} km ver in ${windstreek(Number(verste.bearing))}.`,
+      `${Number(verste.bearing).toFixed(1)},8`);
+
+    const metHoek = punten.filter((l) => Number.isFinite(Number(l.elevation_deg)) && Number(l.elevation_deg) > 0);
+    if (metHoek.length) {
+      const hoogste = metHoek.reduce((a, b) => (Number(b.elevation_deg) > Number(a.elevation_deg) ? b : a));
+      voeg(`${hoogste.name} steekt het verst boven je horizon uit: ${komma(Number(hoogste.elevation_deg))}°, op ${komma(Number(hoogste.distance_km))} km.`,
+        `${Number(hoogste.bearing).toFixed(1)},8`);
+    }
+
+    /* Iets laag aan de hemel dat toevallig boven een herkenbaar punt
+     * staat; dat maakt van een richting ineens een plek. */
+    const laagBij = [];
+    if (soort.maan && maanAA.alt > 0 && maanAA.alt < 25) laagBij.push({ naam: 'De maan', aa: maanAA });
+    if (soort.planeten) {
+      for (const x of planeten) {
+        if (x.aa.alt > 0 && x.aa.alt < 25 && x.pos.mag < 6) laagBij.push({ naam: x.pl.naam, aa: x.aa });
+      }
+    }
+    for (const wat of laagBij) {
+      for (const l of punten) {
+        const verschil = Math.abs(((wat.aa.az - Number(l.bearing) + 540) % 360) - 180);
+        if (verschil < 3) {
+          voeg(`${wat.naam} staat nu recht boven ${l.name}, ${komma(Number(l.distance_km))} km ver in ${windstreek(Number(l.bearing))}.`,
+            heen(wat.aa));
+          break;
+        }
+      }
+    }
+
+    const zonOnder = soort.zon ? tijden().zon_onder : null;
+    if (zonOnder && zonOnder > nu) {
+      const az = zonAzOp(zonOnder);
+      const raak = punten.find((l) => Math.abs(((az - Number(l.bearing) + 540) % 360) - 180) < 3);
+      if (raak) {
+        voeg(`De zon zakt vanavond precies in de richting van ${raak.name} onder de horizon, om ${klok(zonOnder)}.`,
+          `${Number(raak.bearing).toFixed(1)},8`);
+      }
+    }
+  }
+
+  return lijst;
+}
+
+function blokFeitjes(lijst) {
+  if (!lijst.length) {
+    return `<section><h3>Feitjes</h3><p class="leeg">Alles staat uit, dus valt er
+      even niets te vertellen.</p></section>`;
+  }
+  const regels = lijst.map((f) => `<li${f.kijk ? ` class="klik" data-kijk="${esc(f.kijk)}"` : ''}>
+    <span class="zin">${esc(f.tekst)}</span></li>`).join('');
+  return `<section><h3>Feitjes</h3><ol class="feitjes">${regels}</ol></section>`;
+}
+
 /* ── de kaart ────────────────────────────────────────────────────── */
 
 const STIJL = `
@@ -1161,6 +1634,9 @@ const STIJL = `
   }
   .tegel .regel > * + * { margin-left: 10px; }
   .tegel .regel .rest { margin-left: auto; opacity: .7; white-space: nowrap; }
+  /* Het feitje krijgt de volle breedte en mag over twee regels lopen;
+     alles wat daar staat is een hele zin. */
+  .tegel .feit { padding: 0 12px 10px; font-size: 12.5px; line-height: 1.4; opacity: .72; }
 
   .aftel { display: flex; align-items: center; padding: 12px 14px; }
   .aftel > * + * { margin-left: 12px; }
@@ -1238,6 +1714,10 @@ const STIJL = `
   li.klik:hover .naam { color: #8fc3f5; }
   li.weg { opacity: .42; }
   .naam { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Een feitje is een zin en mag dus wél afbreken. */
+  .zin { flex: 1; min-width: 0; line-height: 1.4; }
+  li.klik:hover .zin { color: #8fc3f5; }
+  ol.feitjes li { padding: 5px 0; align-items: flex-start; }
   .wrd { font-variant-numeric: tabular-nums; opacity: .85; white-space: nowrap; }
   .pijl { opacity: .5; }
   .stip { width: 8px; height: 8px; border-radius: 50%; flex: none; }
@@ -1275,12 +1755,14 @@ class StarsCard extends HTMLElement {
       sun: true,
       satellites: true,
       landmarks: true,
+      facts: true,
       ...g,
     };
     this._config.view = view;
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     this._opgebouwd = false;
     this._stempel = null;
+    this._feitCache = null;
   }
 
   set hass(hass) {
@@ -1503,6 +1985,33 @@ class StarsCard extends HTMLElement {
     this._tekenTegel();
   }
 
+  /** De feitjes voor dit moment, één keer gerekend en daarna bewaard.
+   *
+   * Er zit een telling van alle sterren boven de horizon in en een paar
+   * scans langs de zon; dat hoeft niet bij elke tekening opnieuw. De
+   * sleutel bevat het tijdvak, de stand van de sensor en welke soorten
+   * aanstaan — verandert daar iets aan, dan wordt er opnieuw gerekend. */
+  _feitLijst(nu, soort) {
+    const sleutel = `${Math.floor(nu.getTime() / FEIT_TEMPO)}|${this._stempel}|` +
+      ONDERDELEN.map((o) => (soort[o.sleutel] ? 1 : 0)).join('');
+    if (!this._feitCache || this._feitCache.sleutel !== sleutel) {
+      this._feitCache = { sleutel: sleutel, lijst: feitjes(nu, this._gegevens, soort) };
+    }
+    return this._feitCache.lijst;
+  }
+
+  /** Het feitje dat nu op de tegel hoort te staan.
+   *
+   * De lijst wordt afgelopen, één stap per tijdvak, zodat er vanzelf een
+   * ander feitje verschijnt zonder dat het bij elke tekening springt. */
+  _feit(nu) {
+    if (this._config.facts === false) return null;
+    if (!this._gegevens || !this._gegevens.bekend) return null;
+    const lijst = this._feitLijst(nu, soortOpties(this._config));
+    if (!lijst.length) return null;
+    return lijst[Math.floor(nu.getTime() / FEIT_TEMPO) % lijst.length];
+  }
+
   _tekenTegel() {
     const g = this._gegevens;
     const soort = soortOpties(this._config);
@@ -1539,7 +2048,10 @@ class StarsCard extends HTMLElement {
     const rest = (soort.satellieten && passage)
       ? `${passage.p.name} ${klok(passage.t)}`
       : (soort.maan && maanAA.alt > 0 ? `maan ${Math.round(maanAA.alt)}°` : '');
-    const hoofd = stukken.length ? `${toestand} · ${stukken.join(' · ')}` : toestand;
+    // Staat het feitje aan, dan draagt dát de tweede regel; de korte
+    // samenvatting zou er dan grotendeels hetzelfde nog eens naast zetten.
+    const feit = this._feit(nu);
+    const hoofd = (!feit && stukken.length) ? `${toestand} · ${stukken.join(' · ')}` : toestand;
 
     if (this._config.view === 'line') {
       this._kaart.innerHTML = `
@@ -1547,7 +2059,7 @@ class StarsCard extends HTMLElement {
           <div class="aftel-icoon">${STER_ICOON}</div>
           <div class="aftel-tekst">
             <div class="aftel-naam">${esc(toestand)}</div>
-            <div class="aftel-onder">${esc(stukken.join(' · '))}</div>
+            <div class="aftel-onder">${esc(feit ? feit.tekst : stukken.join(' · '))}</div>
           </div>
           <div class="aftel-wanneer">${esc(rest)}</div>
         </div>`;
@@ -1562,6 +2074,7 @@ class StarsCard extends HTMLElement {
         <div class="tegel">
           <div class="bak" style="height:${hoogte}px"><canvas></canvas></div>
           <div class="regel"><span class="hoofd"></span><span class="rest"></span></div>
+          <div class="feit"></div>
         </div>`;
       this._tegelHemel = new Hemel(this._kaart.querySelector('canvas'), Object.assign({
         interactief: false,
@@ -1575,6 +2088,11 @@ class StarsCard extends HTMLElement {
     if (bak) bak.style.height = `${hoogte}px`;
     this._kaart.querySelector('.hoofd').textContent = hoofd;
     this._kaart.querySelector('.rest').textContent = rest;
+    const feitvak = this._kaart.querySelector('.feit');
+    if (feitvak) {
+      feitvak.textContent = feit ? feit.tekst : '';
+      feitvak.style.display = feit ? '' : 'none';
+    }
 
     this._tegelHemel.stel(g);
     if (this._tegelHemel.meet(true)) this._tegelHemel.teken();
@@ -1604,6 +2122,10 @@ class StarsCard extends HTMLElement {
     // beide aanstaat.
     const soort = this._hemel ? this._hemel.opties : soortOpties(this._config);
     const blokken = [];
+    if (this._config.facts !== false) {
+      const feiten = this._feitLijst(nu, soort);
+      if (feiten.length) blokken.push(blokFeitjes(feiten));
+    }
     if (soort.zon || soort.maan) blokken.push(blokZonMaan(nu, g.lat, g.lon));
     if (soort.planeten) blokken.push(blokPlaneten(nu, g.lat, g.lon));
     if (soort.satellieten) blokken.push(blokSatellieten(nu, g.satellieten, g.passages));
@@ -1700,6 +2222,12 @@ const VELDEN = [
     selector: { boolean: {} },
   },
   {
+    name: 'facts',
+    label: 'Feitje onder de tegel',
+    uitleg: 'Een wisselend feitje over wat er nu aan de hemel staat; in het venster staan ze allemaal.',
+    selector: { boolean: {} },
+  },
+  {
     name: 'details',
     label: 'Detailvenster bij aantikken',
     uitleg: 'Opent de volledige hemel met zon, maan, planeten en satellieten.',
@@ -1738,6 +2266,7 @@ class StarsCardEditor extends HTMLElement {
       sun: true,
       satellites: true,
       landmarks: true,
+      facts: true,
       ...g,
     };
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
@@ -1808,6 +2337,8 @@ class StarsCardEditor extends HTMLElement {
         Satellieten tekenen</label>
       <label class="schakel"><input type="checkbox" name="landmarks" ${c.landmarks !== false ? 'checked' : ''}>
         IJkpunten op de horizon</label>
+      <label class="schakel"><input type="checkbox" name="facts" ${c.facts !== false ? 'checked' : ''}>
+        Feitje onder de tegel</label>
       <label class="schakel"><input type="checkbox" name="details" ${c.details !== false ? 'checked' : ''}>
         Detailvenster bij aantikken</label>
     `;
@@ -1826,6 +2357,7 @@ class StarsCardEditor extends HTMLElement {
         sun: lees('sun').checked,
         satellites: lees('satellites').checked,
         landmarks: lees('landmarks').checked,
+        facts: lees('facts').checked,
         details: lees('details').checked,
       });
     });
