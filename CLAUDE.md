@@ -96,7 +96,7 @@ tools/
 
 ## De kaart
 
-`www/stars-card.js` is één bestand met vier lagen:
+`www/stars-card.js` is één bestand met vijf lagen:
 
 1. **De catalogus**, tussen `/* ── catalogus: gegenereerd … ── */` en
    `/* ── einde catalogus ── */`. Vier tekenreeksen base36. **Nooit met de
@@ -106,7 +106,8 @@ tools/
 3. **`class Hemel`**: tekent op een canvas en houdt de kijkrichting bij.
    Wordt twee keer gebruikt — klein op de tegel (vast) en groot in het
    venster (slepen, knijpen, tikken).
-4. **`class StarsCard`** en de editor.
+4. **De feitjes**: `feitjes()` en `blokFeitjes()`, zie hieronder.
+5. **`class StarsCard`** en de editor.
 
 Achter de kaart-URL hangt `?v={VERSION}`; die constante in `const.py` moet
 gelijk blijven aan `version` in de manifest, anders blijft de browser na
@@ -120,6 +121,25 @@ Bij `setConfig` gebeurt dat wél — de editor roept die bij elke aanpassing
 opnieuw aan op dezelfde kaart — en dan moet `_tegelHemel` op `null`. Blijft
 die verwijzing staan, dan wijst hij naar een weggegooid canvas en zoekt
 `_tekenTegel` naar elementen die er niet meer zijn.
+
+De vijfde laag is `feitjes()`: één functie die de hele lijst zinnen
+oplevert die op dít moment ergens op slaan, plus `blokFeitjes` voor het
+venster. Drie regels gelden daar:
+
+1. **Elk feitje wordt gerekend, nooit opgezocht.** Er staat geen enkele
+   zin met een ingebakken getal in. Ontbreekt de bron — geen ijkpunten,
+   geen baangegevens, geen zonsopkomst boven de poolcirkel — dan valt dat
+   feitje weg. Een tekstje over algemene sterrenkunde dat niet uit de
+   stand van dit moment volgt hoort er niet in.
+2. **Ze volgen dezelfde schakelaars als de tekening.** Wie de satellieten
+   wegzet wil er ook niets over lezen; `feitjes()` krijgt daarom `soort`
+   mee. `tests/browser/hemel_test.mjs` faalt als een uitgezette soort nog
+   praat.
+3. **Duur werk gaat door `tijden()` en `standen()`**, de twee luie
+   hulpjes bovenin: de op- en ondergangstijden en de stand van alle 2092
+   sterren worden hooguit één keer per aanroep gerekend. De kaart bewaart
+   de uitkomst per tijdvak van `FEIT_TEMPO`; zonder dat zou elke tik van
+   dertig seconden de hele lijst opnieuw uitrekenen.
 
 Wie een kaartoptie toevoegt raakt vier plekken: `setConfig`, de lijst
 `VELDEN` in de editor, het terugvalformulier eronder, en de optietabel in

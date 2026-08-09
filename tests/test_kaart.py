@@ -148,7 +148,7 @@ def test_de_kaart_kent_de_velden_van_een_ijkpunt(kaart_bron):
 
 # ── de opties van de kaart ──────────────────────────────────────────
 
-KAART_OPTIES = {"entity", "view", "details", "height", "magnitude",
+KAART_OPTIES = {"entity", "view", "details", "height", "magnitude", "facts",
                 "stars", "constellations", "planets", "moon", "sun",
                 "satellites", "landmarks"}
 
