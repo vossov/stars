@@ -106,7 +106,7 @@ tools/
 3. **`class Hemel`**: tekent op een canvas en houdt de kijkrichting bij.
    Wordt twee keer gebruikt — klein op de tegel (vast) en groot in het
    venster (slepen, knijpen, tikken).
-4. **De feitjes**: `feitjes()` en `blokFeitjes()`, zie hieronder.
+4. **De feitjes**: `feitjes()` en `blokFeitje()`, zie hieronder.
 5. **`class StarsCard`** en de editor.
 
 Achter de kaart-URL hangt `?v={VERSION}`; die constante in `const.py` moet
@@ -123,8 +123,10 @@ die verwijzing staan, dan wijst hij naar een weggegooid canvas en zoekt
 `_tekenTegel` naar elementen die er niet meer zijn.
 
 De vijfde laag is `feitjes()`: één functie die de hele lijst zinnen
-oplevert die op dít moment ergens op slaan, plus `blokFeitjes` voor het
-venster. Drie regels gelden daar:
+oplevert die op dít moment ergens op slaan. Getoond wordt er telkens
+maar één — `_feit()` loopt de lijst af, één stap per `FEIT_TEMPO`, en
+`blokFeitje` zet diezelfde zin bovenin het venster. Vier regels gelden
+daar:
 
 1. **Elk feitje wordt gerekend, nooit opgezocht.** Er staat geen enkele
    zin met een ingebakken getal in. Ontbreekt de bron — geen ijkpunten,
@@ -135,7 +137,12 @@ venster. Drie regels gelden daar:
    wegzet wil er ook niets over lezen; `feitjes()` krijgt daarom `soort`
    mee. `tests/browser/hemel_test.mjs` faalt als een uitgezette soort nog
    praat.
-3. **Duur werk gaat door `tijden()` en `standen()`**, de twee luie
+3. **Eén korte zin per feitje.** Ze staan op één regel onder de tegel en
+   op één regel in het venster; `tests/browser/hemel_test.mjs` kapt af op
+   negentig tekens. De hele lijst tegelijk tonen is geprobeerd en weer
+   teruggedraaid: dat werd een muur tekst boven de lijsten met zon, maan
+   en planeten, die het meeste al in tabelvorm vertellen.
+4. **Duur werk gaat door `tijden()` en `standen()`**, de twee luie
    hulpjes bovenin: de op- en ondergangstijden en de stand van alle 2092
    sterren worden hooguit één keer per aanroep gerekend. De kaart bewaart
    de uitkomst per tijdvak van `FEIT_TEMPO`; zonder dat zou elke tik van

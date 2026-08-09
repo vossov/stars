@@ -31,7 +31,7 @@ jouw huis, waar dat ook staat.
   is dan gisteren, wanneer het volle maan is, welke ster het dichtst bij
   het punt recht boven je hoofd staat, hoeveel van de 88 sterrenbeelden
   er nu helemaal boven de horizon staan, of welke planeet er precies
-  boven de kerktoren hangt. In het venster staan ze allemaal op een rij
+  boven de kerktoren hangt — steeds één korte zin, ook bovenin het venster
 
 Is er iets niet, dan blijft het weg. Geen Overpass betekent een horizon
 zonder namen; geen baangegevens betekent geen satellieten. Er wordt niets
@@ -139,7 +139,7 @@ type: custom:stars-card
 | `view` | `sky` | `sky` toont een kleine hemel, `line` een compacte regel |
 | `height` | `200` | hoogte van de tegel in pixels, alleen bij `sky` |
 | `magnitude` | `4.8` | de zwakste ster die wordt getekend |
-| `facts` | `true` | een wisselend feitje onder de tegel, en de hele lijst in het venster |
+| `facts` | `true` | een wisselend feitje onder de tegel en bovenin het venster |
 | `details` | `true` | een tik opent het detailvenster |
 
 En per soort, aan of uit:
@@ -250,10 +250,9 @@ Een tik op de tegel opent de hemel op ware grootte. Daar kun je:
   de kaart hebt ingesteld
 - in de lijsten eronder op een planeet, satelliet of ijkpunt tikken; de
   hemel draait er dan naartoe
-- bovenaan **alle feitjes** lezen die op dit moment ergens op slaan, in
-  plaats van het ene dat toevallig onder de tegel staat; ook daar draait
-  de hemel naar het onderwerp toe als je erop tikt. Verzet je de
-  tijdschuif, dan verschuiven de feitjes mee
+- bovenaan **het feitje van dit moment** lezen, hetzelfde dat onder de
+  tegel staat; tik erop en de hemel draait naar het onderwerp toe.
+  Verzet je de tijdschuif, dan verschuift het feitje mee
 
 ## Waar de gegevens vandaan komen
 

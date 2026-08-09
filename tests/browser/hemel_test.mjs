@@ -52,7 +52,7 @@ const namen = [
   'satelliet_op', 'sterkleur', 'naarVector', 'vanVector', 'eenGraadRichting',
   'Hemel', 'blokZonMaan', 'blokPlaneten', 'blokSatellieten', 'blokIjkpunten',
   'ONDERDELEN', 'soortOpties', 'KOMPAS',
-  'feitjes', 'blokFeitjes', 'windstreek', 'duurTekst', 'hoekTussen',
+  'feitjes', 'blokFeitje', 'windstreek', 'duurTekst', 'hoekTussen',
   'daglengte', 'volgendeFase', 'uiterste', 'zonHoogte',
 ];
 vm.runInContext(
@@ -813,7 +813,7 @@ test('zonder gegevens komt er niets uit de lucht vallen', () => {
   // zonder baangegevens en zonder ijkpunten mag er niets over gezegd worden
   const zonder = M.feitjes(new Date(), gegevensVoor({}), ALLES_AAN);
   for (const f of zonder) {
-    eis(!/passage|ISS|komt .* over:|Het verste punt|steekt het verst/.test(f.tekst),
+    eis(!/passage|ISS|TIANGONG|Het verste punt|steekt het verst/.test(f.tekst),
       `feitje over ontbrekende gegevens: ${f.tekst}`);
   }
 });
@@ -840,23 +840,39 @@ test('de ijkpunten uit de sensor komen woordelijk terug', () => {
   eis(!/Vleuten steekt/.test(alles), 'een ijkpunt zonder hoogte krijgt er toch een');
 });
 
-test('het blok voor het venster levert geldige HTML', () => {
+test('het venster toont één feitje, en netjes', () => {
   const lijst = M.feitjes(new Date(), gegevensVoor({ ijkpunten: IJKPUNTEN }), ALLES_AAN);
-  const html = M.blokFeitjes(lijst);
+  const html = M.blokFeitje(lijst[0]);
   eis(html.startsWith('<section>') && html.trim().endsWith('</section>'), 'geen nette section');
   eis(!/undefined|NaN|\[object/.test(html), 'onverwerkte waarde in de HTML');
   const open = (html.match(/<li\b/g) || []).length;
-  eis(open === (html.match(/<\/li>/g) || []).length, 'niet elke <li> wordt gesloten');
-  eis(open === lijst.length, `${open} regels voor ${lijst.length} feitjes`);
-  eis(M.blokFeitjes([]).includes('<section>'), 'een lege lijst geeft geen nette melding');
+  eis(open === 1, `${open} regels in het venster in plaats van één`);
+  eis(open === (html.match(/<\/li>/g) || []).length, 'de <li> wordt niet gesloten');
+  eis(M.blokFeitje(null) === '', 'zonder feitje hoort er geen blok te staan');
+});
+
+test('een feitje past op een regel', () => {
+  // het staat onder de tegel en in het venster op één regel; een zin die
+  // daar overheen loopt is geen feitje meer maar een alinea
+  const g = gegevensVoor({ ijkpunten: IJKPUNTEN, satellieten: SATELLIETEN });
+  for (const iso of ['2026-01-15T18:00:00Z', '2026-06-21T12:00:00Z', '2026-08-09T22:30:00Z']) {
+    for (const f of M.feitjes(new Date(iso), g, ALLES_AAN)) {
+      eis(f.tekst.length <= 90, `${f.tekst.length} tekens: ${f.tekst}`);
+    }
+  }
 });
 
 test('een naam met een apostrof of punthaak blijft ongevaarlijk', () => {
   const stout = [{ name: '<b>"Bidelman\'s" & co</b>', bearing: 12.3,
     distance_km: 8.1, elevation_deg: 0.9 }];
-  const html = M.blokFeitjes(M.feitjes(new Date(), gegevensVoor({ ijkpunten: stout }), ALLES_AAN));
-  eis(!html.includes('<b>'), 'de HTML uit een ijkpuntnaam komt ongefilterd door');
-  eis(html.includes('&lt;b&gt;'), 'de naam wordt helemaal niet getoond');
+  const lijst = M.feitjes(new Date(), gegevensVoor({ ijkpunten: stout }), ALLES_AAN);
+  const raak = lijst.filter((f) => f.tekst.includes('Bidelman'));
+  eis(raak.length, 'het ijkpunt komt in geen enkel feitje terug');
+  for (const f of raak) {
+    const html = M.blokFeitje(f);
+    eis(!html.includes('<b>'), 'de HTML uit een ijkpuntnaam komt ongefilterd door');
+    eis(html.includes('&lt;b&gt;'), 'de naam wordt helemaal niet getoond');
+  }
 });
 
 test('de windstreken lopen met de klok mee', () => {
